@@ -8,17 +8,7 @@ import { Bitcoin, Edit3, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { toast } from 'sonner';
 import { useDeleteCryptoTransactionMutation } from '@myfinances/core/api';
-
-interface CryptoTransaction {
-  _id?: string;
-  coinName?: string;
-  amount?: number;
-  date?: string;
-  quantity?: number;
-  coinPrice?: number;
-  type?: 'credit' | 'debit';
-  coinSymbol?: string;
-}
+import { CryptoTransaction } from '@myfinances/core/types';
 
 export default function CryptoTransactionsPage() {
   const { data: cryptoTransactions, isLoading, error } = useCryptoTransactionsQuery();
@@ -28,6 +18,7 @@ export default function CryptoTransactionsPage() {
   const columns: Column[] = [
     { id: 'coinName', label: 'Coin Name', type: 'string', allowFilter: true },
     { id: 'date', label: 'Date', type: 'date', allowFilter: true },
+    { id: 'type', label: 'Type', type: 'string', allowFilter: true, className: 'w-32' },
     { id: 'quantity', label: 'Quantity', type: 'number' },
     { id: 'coinPrice', label: 'Coin Price', type: 'number', units: 'rupee' },
     { id: 'amount', label: 'Amount', type: 'number', showTotal: true, units: 'rupee' },
@@ -42,7 +33,7 @@ export default function CryptoTransactionsPage() {
       quantity: tx.quantity ?? '-',
       coinPrice: tx.coinPrice ?? '-',
       amount: tx.amount || 0,
-      type: tx.type,
+      type: tx.type || '-',
       coinSymbol: tx.coinSymbol,
     }));
   }, [cryptoTransactions]);
