@@ -3,7 +3,24 @@ import { ZodError } from 'zod';
 import { AppError, ValidationError } from '../errors';
 import logger from '../utils/logger';
 
+function exposedClientErrorStatus(err: unknown): number | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const { status, expose } = err as { status?: unknown; expose?: unknown };
+  const isClientError = typeof status === 'number' && status >= 400 && status < 500;
+  return expose === true && isClientError ? status : null;
+}
+
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
+  const clientErrorStatus = exposedClientErrorStatus(err);
+  if (clientErrorStatus !== null) {
+    logger.warn({ status: clientErrorStatus, path: req.path }, 'Rejected client request');
+    res.status(clientErrorStatus).json({
+      success: false,
+      message: (err as Error).message,
+    });
+    return;
+  }
+
   if (err instanceof ZodError) {
     res.status(400).json({
       success: false,

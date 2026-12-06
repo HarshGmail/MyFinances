@@ -1,4 +1,4 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import {
   addEpfAccount,
   getEpfAccounts,
@@ -20,8 +20,7 @@ router.get('/getInfo', getEpfAccounts);
 router.delete('/all', deleteAllUserEpfAccounts);
 router.put('/account/:id', updateEpfAccount);
 router.delete('/account/:id', deleteEpfAccount);
-// Allow large base64-encoded PDF payloads on these routes
-router.post('/parse-passbook', express.json({ limit: '20mb' }), parseEpfPassbooks);
+router.post('/parse-passbook', parseEpfPassbooks);
 router.post('/bulk-update', bulkUpdateEpfAccounts);
 
 export default router;

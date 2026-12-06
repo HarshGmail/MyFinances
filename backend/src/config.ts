@@ -52,6 +52,8 @@ interface Config {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+
+  ENABLE_SWAGGER_UI: boolean;
 }
 
 // Validate required environment variables
@@ -87,6 +89,7 @@ const config: Config = {
   VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
   VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
   VAPID_SUBJECT: process.env.VAPID_SUBJECT || 'mailto:support@my-finances.site',
+  ENABLE_SWAGGER_UI: process.env.ENABLE_SWAGGER_UI === 'true',
 };
 
 export default config;

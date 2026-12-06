@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import { ObjectId } from 'mongodb';
-import crypto from 'crypto';
 import database from '../database';
 import logger from '../utils/logger';
 import config from '../config';
@@ -8,6 +7,7 @@ import {
   processUpiEmailIngest,
   extractTokenFromEmailBody,
 } from '../services/upiEmailIngestService';
+import { verifyResendWebhook } from '../services/resendWebhookVerifier';
 
 /**
  * Resend's inbound webhook payload does not include the email body.
@@ -38,38 +38,6 @@ async function fetchEmailBodyFromResend(
   } catch (error) {
     logger.error({ err: error, emailId }, 'Failed to fetch inbound email from Resend');
     return {};
-  }
-}
-
-/**
- * Verify Resend webhook signature for security
- * Uses HMAC-SHA256 with the webhook secret
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function _verifyResendSignature(req: Request & { rawBody?: string }): boolean {
-  const signature = req.headers['svix-signature'] as string;
-  const secret = config.RESEND_WEBHOOK_SECRET;
-
-  if (!signature || !secret) {
-    logger.warn('Missing signature or webhook secret');
-    return false;
-  }
-
-  // Resend uses svix format: "v1,<timestamp>.<signature>"
-  // For now, we'll do basic HMAC verification
-  try {
-    const body = req.rawBody || JSON.stringify(req.body);
-    const hash = crypto.createHmac('sha256', secret).update(body).digest('base64');
-
-    // Extract the signature part after the timestamp
-    const signatureParts = signature.split('.');
-    if (signatureParts.length === 0) return false;
-
-    const expectedSig = signatureParts[signatureParts.length - 1];
-    return hash === expectedSig;
-  } catch (error) {
-    logger.error({ err: error }, 'Error verifying webhook signature');
-    return false;
   }
 }
 
@@ -118,16 +86,22 @@ function extractToAddresses(value: unknown): string[] {
  * Specifically processes UPI SMS forwarded to transactions-ingest@my-finances.site
  */
 export async function handleResendEmailWebhook(req: Request, res: Response) {
-  try {
-    // Verify webhook signature
-    // NOTE: Disable signature verification for now if you're testing
-    // const isValid = verifyResendSignature(req);
-    // if (!isValid) {
-    //   res.status(401).json({ success: false, message: 'Invalid signature' });
-    //   return;
-    // }
+  if (!config.RESEND_WEBHOOK_SECRET) {
+    logger.error('RESEND_WEBHOOK_SECRET is not configured — rejecting Resend webhook');
+    res.status(401).json({ success: false, message: 'Webhook verification unavailable' });
+    return;
+  }
 
-    const event = req.body as ResendEmailReceivedEvent;
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : undefined;
+  const verifiedEvent = verifyResendWebhook(rawBody, req.headers, config.RESEND_WEBHOOK_SECRET);
+  if (!verifiedEvent) {
+    logger.warn('Rejected Resend webhook with a missing or invalid signature');
+    res.status(401).json({ success: false, message: 'Invalid signature' });
+    return;
+  }
+
+  try {
+    const event = verifiedEvent as ResendEmailReceivedEvent;
 
     // Log every hit so we can diagnose payload shape if things break
     logger.info(
@@ -210,12 +184,7 @@ export async function handleResendEmailWebhook(req: Request, res: Response) {
 
     if (!user) {
       logger.warn(
-        {
-          emailId,
-          fromEmail,
-          hadTokenInBody: !!ingestToken,
-          bodyPreview: emailBody.slice(0, 300),
-        },
+        { emailId, fromEmail, hadTokenInBody: !!ingestToken },
         'No user found for ingest token or sender email'
       );
       res.status(200).json({ success: true, message: 'Unrecognized sender or invalid token' });

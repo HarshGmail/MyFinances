@@ -35,6 +35,8 @@ import {
   creditCardsRouter,
 } from './routes';
 import { requestLogger, blockDemoMutations, errorHandler } from './middleware';
+import { parseJsonBody, parseUrlEncodedBody } from './middleware/bodyParsers';
+import { ensureSecurityIndexes } from './indexes';
 import logger from './utils/logger';
 
 const app = express();
@@ -67,16 +69,20 @@ const corsOptions: CorsOptions = {
 // Middleware
 app.use(cors(corsOptions));
 app.use(compression());
-app.use(express.json({ limit: '20mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(parseJsonBody);
+app.use(parseUrlEncodedBody);
 app.use(cookieParser());
 app.use(requestLogger);
 app.use(blockDemoMutations); // Block mutations for demo users
 
-// Load swagger.json
-const swaggerDocument = JSON.parse(fs.readFileSync(path.join(__dirname, 'swagger.json'), 'utf8'));
+const swaggerUiEnabled = config.NODE_ENV !== 'production' || config.ENABLE_SWAGGER_UI;
 
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+if (swaggerUiEnabled) {
+  // Load swagger.json
+  const swaggerDocument = JSON.parse(fs.readFileSync(path.join(__dirname, 'swagger.json'), 'utf8'));
+
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+}
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -194,14 +200,14 @@ async function startServer() {
       .collection('creditCardAlerts')
       .createIndex({ userId: 1, cardId: 1, gmailMessageId: 1 }, { unique: true });
 
-    await database.getDb().collection('priceCache').createIndex({ key: 1 });
+    await ensureSecurityIndexes(database.getDb());
 
     await database.getDb().collection('goldRatesCache').createIndex({ date: 1 });
 
     // Start the server
     app.listen(port, '0.0.0.0', () => {
       logger.info(`Server running at http://localhost:${port}`);
-      logger.info(`Swagger docs at http://localhost:${port}/api-docs`);
+      if (swaggerUiEnabled) logger.info(`Swagger docs at http://localhost:${port}/api-docs`);
     });
   } catch (error) {
     logger.error({ err: error }, 'Failed to start server');

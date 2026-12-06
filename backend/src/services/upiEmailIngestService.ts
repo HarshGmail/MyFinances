@@ -97,18 +97,12 @@ export async function processUpiEmailIngest(
     const isCredit = creditPattern.test(emailBody);
 
     if (isCredit && !isDebit) {
-      logger.info(
-        { email: emailData.from, bodyPreview: emailBody.slice(0, 200) },
-        'Skipped: looks like a credit/refund, not a debit'
-      );
+      logger.info({ email: emailData.from }, 'Skipped: looks like a credit/refund, not a debit');
       return { success: false, message: 'Not a debit transaction' };
     }
 
     if (!isDebit) {
-      logger.info(
-        { email: emailData.from, bodyPreview: emailBody.slice(0, 200) },
-        'Skipped: no debit keyword found'
-      );
+      logger.info({ email: emailData.from }, 'Skipped: no debit keyword found');
       return { success: false, message: 'Not a debit transaction' };
     }
 
@@ -116,10 +110,7 @@ export async function processUpiEmailIngest(
     const { amount, merchant } = parseUpiSms(emailBody);
 
     if (!amount || amount <= 0) {
-      logger.warn(
-        { email: emailData.from, bodyPreview: emailBody.slice(0, 300) },
-        'Could not parse amount from email'
-      );
+      logger.warn({ email: emailData.from }, 'Could not parse amount from email');
       return { success: false, message: 'Could not parse amount from email' };
     }
 
