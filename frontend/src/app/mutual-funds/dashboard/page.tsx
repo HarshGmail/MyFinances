@@ -29,9 +29,17 @@ import { useAppStore } from '@/store/useAppStore';
 import { formatCurrency } from '@myfinances/core/calc/numbers';
 import { getProfitLossColor } from '@myfinances/core/calc/text';
 import { buildMfDailySummary } from '@myfinances/core/calc/mfDailyMoves';
+import { buildMfValueSeries, SeriesPoint } from '@myfinances/core/calc/mfValueSeries';
 import MfTodaySection from './MfTodaySection';
 
 const HighchartsReact = dynamic(() => import('highcharts-react-official'), { ssr: false });
+
+const VALUATION_COLOR = '#3b82f6';
+const INVESTED_COLOR = '#fbbf24';
+
+function lineSeries(name: string, data: SeriesPoint[], color: string) {
+  return { name, data, type: 'line', color, dashStyle: 'Solid', marker: { enabled: false } };
+}
 
 export default function MutualFundsDashboardPage() {
   const { data: mfInfoData, isLoading: mfInfoLoading } = useMutualFundInfoFetchQuery();
@@ -138,149 +146,24 @@ export default function MutualFundsDashboardPage() {
 
   const [selectedFund, setSelectedFund] = useUrlState<string>('fund', 'All');
 
-  // Build combined portfolio and per-fund chart data in one pass
   const chartData = useMemo(() => {
-    const empty = { combined: [], byFund: {} as Record<string, unknown[]> };
-    if (!mfInfoData || !mutualFundsTransactionsData || !navHistoryBatch) return empty;
-
-    const cumulativeMap: Record<number, number> = {};
-    const byFund: Record<string, unknown[]> = {};
-
-    mfInfoData.forEach((info) => {
-      const fundName = info.fundName;
-      const navData = navHistoryBatch?.[info.schemeNumber];
-      if (!navData?.data) return;
-
-      const txs = mutualFundsTransactionsData
-        .filter((tx) => tx.fundName === fundName)
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      if (!txs.length) return;
-
-      // Build date → cumulative units
-      const dateToUnits: Record<string, number> = {};
-      let cumulativeUnits = 0;
-      let txIdx = 0;
-      const allDates: string[] = [];
-      for (let d = new Date(txs[0].date); d <= new Date(); d.setDate(d.getDate() + 1)) {
-        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        while (
-          txIdx < txs.length &&
-          new Date(txs[txIdx].date).toDateString() === d.toDateString()
-        ) {
-          cumulativeUnits += txs[txIdx].numOfUnits;
-          txIdx++;
-        }
-        dateToUnits[dateStr] = cumulativeUnits;
-        allDates.push(dateStr);
-      }
-
-      // NAV map (dd-mm-yyyy → number)
-      const navMap: Record<string, number> = {};
-      navData.data.forEach((p: { date: string; nav: string }) => {
-        const [dd, mm, yyyy] = p.date.split('-');
-        navMap[`${yyyy}-${mm}-${dd}`] = parseFloat(p.nav);
-      });
-
-      // Build per-fund valuation series
-      let lastKnownNav: number | null = null;
-      const valuationData: [number, number][] = [];
-      for (const dateStr of allDates) {
-        if (navMap[dateStr] !== undefined) lastKnownNav = navMap[dateStr];
-        if (lastKnownNav !== null && dateToUnits[dateStr] > 0) {
-          const ts = new Date(dateStr + 'T00:00:00').getTime();
-          const val = Number((dateToUnits[dateStr] * lastKnownNav).toFixed(2));
-          valuationData.push([ts, val]);
-          cumulativeMap[ts] = (cumulativeMap[ts] || 0) + val;
-        }
-      }
-
-      // Build per-fund invested series
-      const investedByDate: Record<string, number> = {};
-      txs.forEach((tx) => {
-        if (tx.type !== 'credit') return;
-        const d = new Date(tx.date);
-        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        investedByDate[dateStr] = (investedByDate[dateStr] || 0) + tx.amount;
-      });
-      const investedTimestamps = new Map<number, number>();
-      let runningInvested = 0;
-      Object.keys(investedByDate)
-        .sort()
-        .forEach((dateStr) => {
-          runningInvested += investedByDate[dateStr];
-          investedTimestamps.set(new Date(dateStr + 'T00:00:00').getTime(), runningInvested);
-        });
-      let lastInvested = 0;
-      const investedData: [number, number][] = valuationData.map(([ts]) => {
-        if (investedTimestamps.has(ts)) lastInvested = investedTimestamps.get(ts)!;
-        return [ts, lastInvested];
-      });
-
-      byFund[fundName!] = [
-        {
-          name: fundName,
-          data: valuationData,
-          type: 'line',
-          color: '#3b82f6',
-          dashStyle: 'Solid',
-          marker: { enabled: false },
-        },
-        {
-          name: 'Cumulative Invested',
-          data: investedData,
-          type: 'line',
-          color: '#fbbf24',
-          dashStyle: 'Solid',
-          marker: { enabled: false },
-        },
-      ];
-    });
-
-    // Build combined series
-    const cumulativeSeriesData = Object.entries(cumulativeMap)
-      .map(([ts, v]) => [Number(ts), v as number] as [number, number])
-      .sort((a, b) => a[0] - b[0]);
-
-    const allInvestedByDate: Record<string, number> = {};
-    mutualFundsTransactionsData.forEach((tx) => {
-      if (tx.type !== 'credit') return;
-      const d = new Date(tx.date);
-      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      allInvestedByDate[dateStr] = (allInvestedByDate[dateStr] || 0) + tx.amount;
-    });
-    const allInvestedMap = new Map<number, number>();
-    let runningTotal = 0;
-    Object.keys(allInvestedByDate)
-      .sort()
-      .forEach((dateStr) => {
-        runningTotal += allInvestedByDate[dateStr];
-        allInvestedMap.set(new Date(dateStr + 'T00:00:00').getTime(), runningTotal);
-      });
-    let lastAmt = 0;
-    const filledInvested: [number, number][] = cumulativeSeriesData.map(([ts]) => {
-      if (allInvestedMap.has(ts)) lastAmt = allInvestedMap.get(ts)!;
-      return [ts, lastAmt];
-    });
-
+    if (!mfInfoData || !mutualFundsTransactionsData || !navHistoryBatch) {
+      return { combined: [], byFund: {} };
+    }
+    const series = buildMfValueSeries(mutualFundsTransactionsData, mfInfoData, navHistoryBatch);
+    const byFund = Object.fromEntries(
+      Object.entries(series.byFund).map(([fundName, fundSeries]) => [
+        fundName,
+        [
+          lineSeries(fundName, fundSeries.valuation, VALUATION_COLOR),
+          lineSeries('Cumulative Invested', fundSeries.invested, INVESTED_COLOR),
+        ],
+      ])
+    );
     const combined = [
-      {
-        name: 'Total Portfolio Valuation',
-        data: cumulativeSeriesData,
-        type: 'line',
-        color: '#3b82f6',
-        dashStyle: 'Solid',
-        marker: { enabled: false },
-      },
-      {
-        name: 'Cumulative Amount Invested',
-        data: filledInvested,
-        type: 'line',
-        color: '#fbbf24',
-        dashStyle: 'Solid',
-        marker: { enabled: false },
-      },
+      lineSeries('Total Portfolio Valuation', series.combined.valuation, VALUATION_COLOR),
+      lineSeries('Cumulative Amount Invested', series.combined.invested, INVESTED_COLOR),
     ];
-
     return { combined, byFund };
   }, [mfInfoData, mutualFundsTransactionsData, navHistoryBatch]);
 
