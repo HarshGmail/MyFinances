@@ -34,6 +34,7 @@ export interface MFMetrics {
 }
 
 const RISK_FREE_RATE = 0.065; // 6.5% for India
+const MIN_YEARS_TO_ANNUALISE = 1;
 
 function parseNAV(navStr: string | number): number {
   const nav = typeof navStr === 'string' ? parseFloat(navStr) : navStr;
@@ -73,6 +74,16 @@ function findNAVAtDate(navData: MutualFundNavHistoryData[], targetDate: Date): n
     }
   }
   return null;
+}
+
+function trailingCagr(
+  navData: MutualFundNavHistoryData[],
+  currentDate: Date,
+  currentNav: number,
+  years: number
+): number | null {
+  const startNav = findNAVAtDate(navData, getDateNYearsAgo(currentDate, years));
+  return startNav === null ? null : cagr(startNav, currentNav, years);
 }
 
 function getYTDReturn(navData: MutualFundNavHistoryData[]): number | null {
@@ -166,25 +177,15 @@ export function computeMFMetrics(
     (currentDate.getTime() - parseNavDate(inceptionDate || navData[0].date).getTime()) /
     (1000 * 60 * 60 * 24 * 365.25);
 
-  const cagr1Y = cagr(
-    findNAVAtDate(navData, getDateNYearsAgo(currentDate, 1)) || current,
-    current,
-    1
-  );
-  const cagr3Y = cagr(
-    findNAVAtDate(navData, getDateNYearsAgo(currentDate, 3)) || current,
-    current,
-    3
-  );
-  const cagr5Y = cagr(
-    findNAVAtDate(navData, getDateNYearsAgo(currentDate, 5)) || current,
-    current,
-    5
-  );
-  const cagrInception = cagr(inceptionNAV, current, inceptionYears);
+  const cagr1Y = trailingCagr(navData, currentDate, current, 1);
+  const cagr3Y = trailingCagr(navData, currentDate, current, 3);
+  const cagr5Y = trailingCagr(navData, currentDate, current, 5);
+  const cagrInception =
+    inceptionYears >= MIN_YEARS_TO_ANNUALISE ? cagr(inceptionNAV, current, inceptionYears) : null;
 
   const vol1Y = getAnnualizedVolatility(navData, 365);
-  const sharpe = vol1Y && cagr1Y ? (cagr1Y - RISK_FREE_RATE) / vol1Y : null;
+  const sharpe =
+    vol1Y !== null && vol1Y > 0 && cagr1Y !== null ? (cagr1Y - RISK_FREE_RATE) / vol1Y : null;
 
   return {
     currentNAV: current,
