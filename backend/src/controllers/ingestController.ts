@@ -1,7 +1,19 @@
 import { Request, Response } from 'express';
 import { ObjectId } from 'mongodb';
+import { z } from 'zod';
 import database from '../database';
 import logger from '../utils/logger';
+
+const MAX_INGEST_TOKEN_LENGTH = 128;
+const MAX_SMS_LENGTH = 2000;
+const MAX_LABEL_LENGTH = 200;
+
+export const upiIngestSchema = z.object({
+  token: z.string().trim().min(1).max(MAX_INGEST_TOKEN_LENGTH),
+  smsText: z.string().trim().min(1).max(MAX_SMS_LENGTH),
+  reason: z.string().max(MAX_LABEL_LENGTH).nullish(),
+  categoryUmbrella: z.string().max(MAX_LABEL_LENGTH).nullish(),
+});
 
 function parseUpiSms(smsText: string): { amount: number | null; merchant: string } {
   const text = smsText.trim();
@@ -44,12 +56,16 @@ function parseUpiSms(smsText: string): { amount: number | null; merchant: string
 
 export async function ingestUpiTransaction(req: Request, res: Response) {
   try {
-    const { token, smsText, reason, categoryUmbrella } = req.body;
-
-    if (!token || !smsText) {
-      res.status(400).json({ success: false, message: 'token and smsText are required' });
+    const parsedBody = upiIngestSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({
+        success: false,
+        message: 'token and smsText are required strings',
+        errors: parsedBody.error.issues,
+      });
       return;
     }
+    const { token, smsText, reason, categoryUmbrella } = parsedBody.data;
 
     // Only process debit SMS (ignore credit/received)
     if (!/debit/i.test(smsText)) {

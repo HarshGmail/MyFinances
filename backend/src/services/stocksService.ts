@@ -1,8 +1,6 @@
 import axios from 'axios';
-import { QuoteSummaryResult, StockData, StockSearchResponse } from '../utils/types';
+import { StockData, StockSearchResponse } from '../utils/types';
 import { defaultStockInfoOptions } from './stockServiceHelper';
-import puppeteer from 'puppeteer-core';
-import chromium from 'chrome-aws-lambda';
 import YahooFinance from 'yahoo-finance2';
 import { ChartResult } from '../utils/types';
 import logger from '../utils/logger';
@@ -101,13 +99,15 @@ export class StocksService {
     }
 
     const yfSymbol = symbol.endsWith('.NS') ? symbol : `${symbol}.NS`;
+    const encodedSymbol = encodeURIComponent(yfSymbol);
+    const encodedInterval = encodeURIComponent(interval);
 
     const endpoints = [
       // `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${yfSymbol}?formatted=true&modules=incomeStatementHistory%2CcashflowStatementHistory%2CbalanceSheetHistory%2CincomeStatementHistoryQuarterly%2CcashflowStatementHistoryQuarterly%2CbalanceSheetHistoryQuarterly&enablePrivateCompany=true&overnightPrice=true&lang=en-US&region=US&crumb=2mSQjIzO7Qe`,
       // `https://query1.finance.yahoo.com/v7/finance/quote?fields=fiftyTwoWeekHigh%2CfiftyTwoWeekLow%2CfromCurrency%2CfromExchange%2CheadSymbolAsString%2ClogoUrl%2ClongName%2CmarketCap%2CmessageBoardId%2CoptionsType%2CovernightMarketTime%2CovernightMarketPrice%2CovernightMarketChange%2CovernightMarketChangePercent%2CregularMarketTime%2CregularMarketChange%2CregularMarketChangePercent%2CregularMarketOpen%2CregularMarketPrice%2CregularMarketSource%2CregularMarketVolume%2CpostMarketTime%2CpostMarketPrice%2CpostMarketChange%2CpostMarketChangePercent%2CpreMarketTime%2CpreMarketPrice%2CpreMarketChange%2CpreMarketChangePercent%2CshortName%2CtoCurrency%2CtoExchange%2CunderlyingExchangeSymbol%2CunderlyingSymbol%2CstockStory%2CquartrId&formatted=true&imgHeights=50&imgLabels=logoUrl&imgWidths=50&symbols=${yfSymbol}&enablePrivateCompany=true&overnightPrice=true&topPickThisMonth=true&lang=en-US&region=US&crumb=2mSQjIzO7Qe`,
       // `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${yfSymbol}?formatted=true&modules=upgradeDowngradeHistory%2CearningsHistory%2CearningsTrend%2CindustryTrend%2CindexTrend%2CsectorTrend&enablePrivateCompany=true&overnightPrice=true&lang=en-US&region=US&crumb=2mSQjIzO7Qe`,
-      `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${yfSymbol}?merge=false&padTimeSeries=true&period1=${startTime}&period2=${now}&type=${defaultStockInfoOptions.join('%2C')}&lang=en-US&region=US`,
-      `https://query2.finance.yahoo.com/v8/finance/chart/${yfSymbol}?period1=${startTime}&period2=${now}&interval=${interval}&includePrePost=true&events=div%7Csplit%7Cearn&lang=en-US&region=US&source=cosaic`,
+      `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodedSymbol}?merge=false&padTimeSeries=true&period1=${startTime}&period2=${now}&type=${defaultStockInfoOptions.join('%2C')}&lang=en-US&region=US`,
+      `https://query2.finance.yahoo.com/v8/finance/chart/${encodedSymbol}?period1=${startTime}&period2=${now}&interval=${encodedInterval}&includePrePost=true&events=div%7Csplit%7Cearn&lang=en-US&region=US&source=cosaic`,
     ];
     const [trends, rawChartData] = await Promise.all(
       endpoints.map((url) =>
@@ -123,10 +123,7 @@ export class StocksService {
     const chartData =
       rawChartData ?? (await this.fetchChartViaLibrary(yfSymbol, startTime, interval));
 
-    // const financials = await this.fetchQuoteSummaryViaBrowser(yfSymbol);
-
     return {
-      //   financials,
       trends,
       chartData,
     };
@@ -189,68 +186,5 @@ export class StocksService {
     }
 
     return results;
-  }
-
-  static async fetchQuoteSummaryViaBrowser(symbol: string): Promise<QuoteSummaryResult | null> {
-    const yfSymbol = symbol.endsWith('.NS') ? symbol : `${symbol}.NS`;
-    const isProduction = process.env.NODE_ENV === 'production';
-
-    const browser = await puppeteer.launch(
-      isProduction
-        ? {
-            args: chromium.args,
-            executablePath: await chromium.executablePath,
-            headless: chromium.headless,
-            defaultViewport: chromium.defaultViewport,
-          }
-        : {
-            headless: true,
-            executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            args: [],
-          }
-    );
-
-    try {
-      const page = await browser.newPage();
-      await page.setUserAgent(
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/114.0.0.0 Safari/537.36'
-      );
-
-      const stockUrl = `https://finance.yahoo.com/quote/${yfSymbol}/financials`;
-      logger.info({ url: stockUrl }, 'Navigating to URL');
-      await page.goto(stockUrl, { waitUntil: 'networkidle2', timeout: 60000 });
-
-      const jsonData = await page.evaluate(() => {
-        try {
-          const scriptTag = Array.from(document.querySelectorAll('script')).find((el) =>
-            el.textContent?.includes('root.App.main')
-          );
-          if (!scriptTag) return null;
-
-          const rawText = scriptTag.textContent || '';
-          const match = rawText.match(/root\.App\.main = (.*?);\n/);
-          if (!match || match.length < 2) return null;
-
-          return JSON.parse(match[1]);
-        } catch (err: unknown) {
-          const error = err as Error;
-          logger.info(error.message);
-          return null;
-        }
-      });
-
-      if (!jsonData) {
-        logger.warn('Failed to extract financials from page script');
-        return null;
-      }
-
-      const result: QuoteSummaryResult = jsonData.context?.dispatcher?.stores?.QuoteSummaryStore;
-      return result ?? null;
-    } catch (err) {
-      logger.error({ err }, 'Puppeteer error');
-      return null;
-    } finally {
-      await browser.close();
-    }
   }
 }

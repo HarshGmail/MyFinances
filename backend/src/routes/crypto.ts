@@ -2,7 +2,6 @@ import { Router } from 'express';
 import {
   addCryptoTransaction,
   getCryptoTransactions,
-  fetchUserBalance,
   fetchMultipleCoinBalances,
   getCoinCandles,
   searchCryptoCoinsByName,
@@ -24,8 +23,6 @@ router.post('/transaction', addCryptoTransaction);
 router.put('/transaction/:id', updateCryptoTransaction);
 // GET /crypto/transactions - Fetch all crypto transactions for the authenticated user
 router.get('/transactions', getCryptoTransactions);
-
-router.get('/getUserCryptoBalance', fetchUserBalance);
 
 router.post('/getCoinPrices', fetchMultipleCoinBalances);
 

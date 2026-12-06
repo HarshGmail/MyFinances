@@ -141,17 +141,6 @@
         }
       }
     },
-    "/api/crypto/getUserCryptoBalance": {
-      "get": {
-        "tags": ["Crypto"],
-        "summary": "Get user crypto balance from CoinDCX",
-        "responses": {
-          "200": { "description": "User balances fetched" },
-          "401": { "description": "Authentication required" },
-          "500": { "description": "Error fetching user balances" }
-        }
-      }
-    },
     "/api/crypto/getCoinPrices": {
       "post": {
         "tags": ["Crypto"],

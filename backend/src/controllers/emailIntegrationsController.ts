@@ -3,7 +3,12 @@ import { ObjectId } from 'mongodb';
 import axios from 'axios';
 import database from '../database';
 import { fundNameSimilarity, lookupMFAPIScheme } from '../utils/fundNameMatch';
-import { getUserFromRequest } from '../utils/jwtHelpers';
+import {
+  extractRequestToken,
+  getUserFromRequest,
+  verifyActiveAuthToken,
+} from '../utils/jwtHelpers';
+import { createGmailOAuthState, readGmailOAuthStateUserId } from '../utils/oauthState';
 import { GmailClient } from '../services/gmailService';
 import {
   parseBailmentPdf,
@@ -34,6 +39,7 @@ import {
   sanitizeCustomPdfPasswords,
 } from '../utils/customPasswords';
 import config from '../config';
+import { emailImportSchema } from '../schemas/emailIntegration';
 import { sendPush } from '../services/pushService';
 import logger from '../utils/logger';
 
@@ -156,7 +162,7 @@ export async function oauthConnect(req: Request, res: Response) {
       return;
     }
 
-    const authUrl = GmailClient.getAuthUrl(user.userId);
+    const authUrl = GmailClient.getAuthUrl(createGmailOAuthState(user.userId));
     res.json({ success: true, data: { authUrl } });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Failed to generate auth URL';
@@ -166,17 +172,44 @@ export async function oauthConnect(req: Request, res: Response) {
 
 // ─── OAuth Callback ───────────────────────────────────────────────────────────
 
+const OAUTH_STATE_INVALID_MESSAGE =
+  'The Gmail connection link expired or was tampered with. Please try connecting again.';
+const OAUTH_SESSION_MISMATCH_MESSAGE =
+  'Sign in to My Finances with the account you started from, then connect Gmail again.';
+
+function redirectWithEmailError(res: Response, message: string) {
+  res.redirect(`${getFrontendUrl()}/integrations?emailError=${encodeURIComponent(message)}`);
+}
+
+async function cookieSessionUserId(req: Request): Promise<string | null> {
+  const { token, fromCookie } = extractRequestToken(req);
+  if (!token || !fromCookie) return null;
+  const payload = await verifyActiveAuthToken(token);
+  return payload?.userId ?? null;
+}
+
 export async function oauthCallback(req: Request, res: Response) {
   try {
-    const { code, state: userId, error } = req.query;
+    const { code, state, error } = req.query;
 
     if (error) {
-      res.redirect(`${getFrontendUrl()}/integrations?emailError=${error}`);
+      redirectWithEmailError(res, String(error));
       return;
     }
 
-    if (!code || typeof code !== 'string' || !userId || typeof userId !== 'string') {
-      res.redirect(`${getFrontendUrl()}/integrations?emailError=missing_params`);
+    if (!code || typeof code !== 'string' || !state || typeof state !== 'string') {
+      redirectWithEmailError(res, 'missing_params');
+      return;
+    }
+
+    const userId = readGmailOAuthStateUserId(state);
+    if (!userId || !ObjectId.isValid(userId)) {
+      redirectWithEmailError(res, OAUTH_STATE_INVALID_MESSAGE);
+      return;
+    }
+
+    if ((await cookieSessionUserId(req)) !== userId) {
+      redirectWithEmailError(res, OAUTH_SESSION_MISMATCH_MESSAGE);
       return;
     }
 
@@ -961,7 +994,17 @@ export async function importTransactions(req: Request, res: Response) {
       return;
     }
 
-    const { mutualFunds = [], gold = [], stocks = [], crypto = [] } = req.body;
+    const parsedImport = emailImportSchema.safeParse(req.body ?? {});
+    if (!parsedImport.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Validation error',
+        errors: parsedImport.error.issues,
+      });
+      return;
+    }
+
+    const { mutualFunds, gold, stocks, crypto } = parsedImport.data;
     const userId = new ObjectId(user.userId);
     const db = database.getDb();
 
@@ -972,18 +1015,8 @@ export async function importTransactions(req: Request, res: Response) {
 
     // Import MF transactions
     if (mutualFunds.length > 0) {
-      const mfDocs = mutualFunds.map((tx: Record<string, unknown>) => ({
-        userId,
-        type: tx.type,
-        date: new Date(tx.date as string),
-        fundName: tx.fundName,
-        numOfUnits: tx.numOfUnits,
-        fundPrice: tx.fundPrice,
-        amount: tx.amount,
-        platform: 'CDSL',
-      }));
       // Normalize names then final dedup before insert
-      const canonicalMFDocs = await canonicalizeMFNames(db, userId, mfDocs);
+      const canonicalMFDocs = await canonicalizeMFNames(db, userId, mutualFunds);
       const { newMF } = await deduplicateMF(db, userId, canonicalMFDocs);
       if (newMF.length > 0) {
         await db.collection('mutualFunds').insertMany(newMF.map(docForMF(userId)));
@@ -993,24 +1026,11 @@ export async function importTransactions(req: Request, res: Response) {
 
     // Import Gold transactions
     if (gold.length > 0) {
-      const goldDocs = gold.map((tx: Record<string, unknown>) => ({
-        userId,
-        type: tx.type,
-        date: new Date(tx.date as string),
-        goldPrice: tx.goldPrice,
-        quantity: tx.quantity,
-        amount: tx.amount,
-        tax: tx.tax ?? 0,
+      const goldDocs: ParsedGoldTransaction[] = gold.map((tx) => ({
+        ...tx,
         platform: tx.platform ?? 'SafeGold',
-        category: tx.category,
-        borrower: tx.borrower,
-        leasedGrams: tx.leasedGrams,
       }));
-      const { newGold } = await deduplicateGold(
-        db,
-        userId,
-        goldDocs as unknown as ParsedGoldTransaction[]
-      );
+      const { newGold } = await deduplicateGold(db, userId, goldDocs);
       if (newGold.length > 0) {
         await db.collection('digitalGold').insertMany(newGold.map(docForGold(userId)));
         importedGold = newGold.length;
@@ -1019,15 +1039,7 @@ export async function importTransactions(req: Request, res: Response) {
 
     // Import Stock holdings
     if (stocks.length > 0) {
-      const stockDocs = stocks.map((tx: Record<string, unknown>) => ({
-        type: tx.type,
-        date: new Date(tx.date as string),
-        stockName: tx.stockName,
-        numOfShares: tx.numOfShares,
-        marketPrice: tx.marketPrice,
-        amount: tx.amount,
-      }));
-      const { newStocks } = await deduplicateStocks(db, userId, stockDocs);
+      const { newStocks } = await deduplicateStocks(db, userId, stocks);
       if (newStocks.length > 0) {
         await db.collection('stocks').insertMany(newStocks.map(docForStock(userId)));
         importedStocks = newStocks.length;
@@ -1036,16 +1048,7 @@ export async function importTransactions(req: Request, res: Response) {
 
     // Import Crypto trades
     if (crypto.length > 0) {
-      const cryptoDocs = crypto.map((tx: Record<string, unknown>) => ({
-        coinSymbol: tx.coinSymbol,
-        coinName: tx.coinName,
-        quantity: tx.quantity,
-        coinPrice: tx.coinPrice,
-        amount: tx.amount,
-        date: new Date(tx.date as string),
-        type: tx.type,
-      }));
-      const { newCrypto } = await deduplicateCrypto(db, userId, cryptoDocs);
+      const { newCrypto } = await deduplicateCrypto(db, userId, crypto);
       if (newCrypto.length > 0) {
         await db.collection('crypto').insertMany(newCrypto.map(docForCrypto(userId)));
         importedCrypto = newCrypto.length;

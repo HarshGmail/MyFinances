@@ -1,8 +1,7 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
-import { ObjectId } from 'mongodb';
+import { Document, ObjectId, WithId } from 'mongodb';
 import database from '../database';
 import {
   UserInput,
@@ -12,15 +11,24 @@ import {
   updateUser,
   SalaryRecord,
   MonthlyPayment,
+  salaryHistoryInputSchema,
+  paymentHistoryInputSchema,
 } from '../schemas';
 import {
   authenticateUser,
   clearAuthCookie,
+  extractRequestToken,
+  generateMcpToken,
   generateToken,
   getUserFromRequest,
+  isSessionToken,
   reissueTokenIfStale,
   tokenExpiresAt,
+  verifyActiveAuthToken,
 } from '../utils/jwtHelpers';
+import { setPasswordAndRevokeSessions, storedTokenVersion } from '../utils/tokenVersion';
+import { isDuplicateKeyError } from '../utils/mongoErrors';
+import { USER_EMAIL_COLLATION } from '../utils/userEmail';
 import { encrypt, decrypt } from '../utils/encryption';
 import { sendPasswordResetEmail } from '../utils/emailService';
 import config from '../config';
@@ -32,6 +40,23 @@ interface SessionUser {
   name: string;
   email: string;
   id: string;
+  tokenVersion: number;
+}
+
+const EMAIL_TAKEN_MESSAGE = 'User with this email already exists';
+const INGEST_SENDER_TAKEN_MESSAGE = 'This sender email is already linked to another account';
+
+function respondEmailTaken(res: Response) {
+  res.status(409).json({ success: false, message: EMAIL_TAKEN_MESSAGE });
+}
+
+function sessionUserFrom(user: WithId<Document>): SessionUser {
+  return {
+    name: user.name,
+    email: user.email,
+    id: user._id.toString(),
+    tokenVersion: storedTokenVersion(user),
+  };
 }
 
 function startSession(res: Response, user: SessionUser, delivery: SessionDelivery) {
@@ -61,13 +86,15 @@ async function signupWith(req: Request, res: Response, delivery: SessionDelivery
     const db = database.getDb();
     const usersCollection = db.collection('users');
 
+    const normalizedEmail = userInput.email.toLowerCase();
+
     // Check if user already exists
-    const existingUser = await usersCollection.findOne({ email: userInput.email.toLowerCase() });
+    const existingUser = await usersCollection.findOne(
+      { email: normalizedEmail },
+      { collation: USER_EMAIL_COLLATION }
+    );
     if (existingUser) {
-      res.status(409).json({
-        success: false,
-        message: 'User with this email already exists',
-      });
+      respondEmailTaken(res);
       return;
     }
 
@@ -78,15 +105,29 @@ async function signupWith(req: Request, res: Response, delivery: SessionDelivery
     // Create user document
     const userData = createUser({
       ...userInput,
+      email: normalizedEmail,
       password: hashedPassword,
     });
 
-    // Save user to database
-    const result = await usersCollection.insertOne(userData);
+    let result;
+    try {
+      result = await usersCollection.insertOne(userData);
+    } catch (insertError) {
+      if (isDuplicateKeyError(insertError)) {
+        respondEmailTaken(res);
+        return;
+      }
+      throw insertError;
+    }
 
     const session = startSession(
       res,
-      { name: userData.name, email: userData.email, id: result.insertedId.toString() },
+      {
+        name: userData.name,
+        email: userData.email,
+        id: result.insertedId.toString(),
+        tokenVersion: 0,
+      },
       delivery
     );
 
@@ -143,7 +184,10 @@ async function loginWith(req: Request, res: Response, delivery: SessionDelivery)
     const usersCollection = db.collection('users');
 
     // Find user by email
-    const user = await usersCollection.findOne({ email: parsedEmail.toLowerCase() });
+    const user = await usersCollection.findOne(
+      { email: parsedEmail.toLowerCase() },
+      { collation: USER_EMAIL_COLLATION }
+    );
     if (!user) {
       res.status(401).json({
         success: false,
@@ -162,11 +206,7 @@ async function loginWith(req: Request, res: Response, delivery: SessionDelivery)
       return;
     }
 
-    const session = startSession(
-      res,
-      { name: user.name, email: user.email, id: user._id.toString() },
-      delivery
-    );
+    const session = startSession(res, sessionUserFrom(user), delivery);
 
     res.status(200).json({
       success: true,
@@ -191,10 +231,15 @@ async function loginWith(req: Request, res: Response, delivery: SessionDelivery)
 export const login = (req: Request, res: Response) => loginWith(req, res, 'cookie');
 export const mobileLogin = (req: Request, res: Response) => loginWith(req, res, 'body');
 
-export function mobileRefresh(req: Request, res: Response) {
-  const payload = getUserFromRequest(req);
+export async function mobileRefresh(req: Request, res: Response) {
+  const { token: presentedToken } = extractRequestToken(req);
+  const payload = presentedToken ? await verifyActiveAuthToken(presentedToken) : null;
   if (!payload) {
     res.status(401).json({ success: false, message: 'Invalid or expired token' });
+    return;
+  }
+  if (!isSessionToken(payload)) {
+    res.status(403).json({ success: false, message: 'This token cannot be refreshed' });
     return;
   }
   const token = reissueTokenIfStale(payload);
@@ -327,7 +372,10 @@ export async function updateUserProfile(req: Request, res: Response) {
     // Step 1: Map frontend fields
     const rawUpdates: Partial<User> = {
       name: req.body.userName,
-      email: req.body.userEmail,
+      email:
+        typeof req.body.userEmail === 'string'
+          ? req.body.userEmail.trim().toLowerCase()
+          : req.body.userEmail,
       dob: req.body.dob ? new Date(req.body.dob) : undefined,
       phone: req.body.phone || undefined,
     };
@@ -365,69 +413,57 @@ export async function updateUserProfile(req: Request, res: Response) {
       return;
     }
 
-    // Step 4: Handle salary history updates separately
-    let salaryHistoryUpdate: { salaryHistory?: SalaryRecord[] } = {};
-    if (req.body.salaryHistory && Array.isArray(req.body.salaryHistory)) {
-      try {
-        const parsedSalaryHistory: SalaryRecord[] = req.body.salaryHistory.map(
-          (record: { baseSalary: number; effectiveDate: string | Date; notes?: string }) => ({
-            baseSalary: record.baseSalary,
-            effectiveDate: new Date(record.effectiveDate),
-            notes: record.notes,
-          })
-        );
-
-        // Sort by effectiveDate (newest first)
-        parsedSalaryHistory.sort(
-          (a: SalaryRecord, b: SalaryRecord) =>
-            b.effectiveDate.getTime() - a.effectiveDate.getTime()
-        );
-
-        salaryHistoryUpdate = { salaryHistory: parsedSalaryHistory };
-      } catch {
-        res.status(400).json({
-          success: false,
-          message: 'Invalid salary history format',
-        });
+    if (updates.email && updates.email !== existingUser.email) {
+      const emailOwner = await usersCollection.findOne(
+        { email: updates.email, _id: { $ne: existingUser._id } },
+        { collation: USER_EMAIL_COLLATION, projection: { _id: 1 } }
+      );
+      if (emailOwner) {
+        respondEmailTaken(res);
         return;
       }
     }
 
-    // Step 5: Handle payment history updates separately
-    let paymentHistoryUpdate: { paymentHistory?: MonthlyPayment[] } = {};
-    if (req.body.paymentHistory && Array.isArray(req.body.paymentHistory)) {
-      try {
-        const parsedPaymentHistory: MonthlyPayment[] = req.body.paymentHistory.map(
-          (payment: {
-            month: string | Date;
-            baseAmount: number;
-            bonus?: number;
-            arrears?: number;
-            totalPaid: number;
-            notes?: string;
-          }) => ({
-            month: new Date(payment.month),
-            baseAmount: payment.baseAmount,
-            bonus: payment.bonus || 0,
-            arrears: payment.arrears || 0,
-            totalPaid: payment.totalPaid,
-            notes: payment.notes,
-          })
-        );
-
-        // Sort by month (newest first)
-        parsedPaymentHistory.sort(
-          (a: MonthlyPayment, b: MonthlyPayment) => b.month.getTime() - a.month.getTime()
-        );
-
-        paymentHistoryUpdate = { paymentHistory: parsedPaymentHistory };
-      } catch {
+    // Step 4: Handle salary history updates separately
+    let salaryHistoryUpdate: { salaryHistory?: SalaryRecord[] } = {};
+    if (req.body.salaryHistory !== undefined && req.body.salaryHistory !== null) {
+      const parsedSalaryHistory = salaryHistoryInputSchema.safeParse(req.body.salaryHistory);
+      if (!parsedSalaryHistory.success) {
         res.status(400).json({
           success: false,
-          message: 'Invalid payment history format',
+          message: 'Invalid salary history format',
+          errors: parsedSalaryHistory.error.issues,
         });
         return;
       }
+
+      // Sort by effectiveDate (newest first)
+      const sortedSalaryHistory: SalaryRecord[] = [...parsedSalaryHistory.data].sort(
+        (a, b) => b.effectiveDate.getTime() - a.effectiveDate.getTime()
+      );
+
+      salaryHistoryUpdate = { salaryHistory: sortedSalaryHistory };
+    }
+
+    // Step 5: Handle payment history updates separately
+    let paymentHistoryUpdate: { paymentHistory?: MonthlyPayment[] } = {};
+    if (req.body.paymentHistory !== undefined && req.body.paymentHistory !== null) {
+      const parsedPaymentHistory = paymentHistoryInputSchema.safeParse(req.body.paymentHistory);
+      if (!parsedPaymentHistory.success) {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid payment history format',
+          errors: parsedPaymentHistory.error.issues,
+        });
+        return;
+      }
+
+      // Sort by month (newest first)
+      const sortedPaymentHistory: MonthlyPayment[] = [...parsedPaymentHistory.data].sort(
+        (a, b) => b.month.getTime() - a.month.getTime()
+      );
+
+      paymentHistoryUpdate = { paymentHistory: sortedPaymentHistory };
     }
 
     // Step 6: Update and save
@@ -437,10 +473,18 @@ export async function updateUserProfile(req: Request, res: Response) {
       ...paymentHistoryUpdate,
     };
 
-    await usersCollection.updateOne(
-      { _id: new ObjectId(userPayload.userId) },
-      { $set: updatedUser }
-    );
+    try {
+      await usersCollection.updateOne(
+        { _id: new ObjectId(userPayload.userId) },
+        { $set: updatedUser }
+      );
+    } catch (updateError) {
+      if (isDuplicateKeyError(updateError)) {
+        respondEmailTaken(res);
+        return;
+      }
+      throw updateError;
+    }
 
     // Get current base salary for response
     const currentBaseSalary =
@@ -511,11 +555,7 @@ export async function ingestTokenExchange(req: Request, res: Response) {
       res.status(403).json({ success: false, message: 'Invalid ingest token' });
       return;
     }
-    const token = jwt.sign(
-      { name: user.name, email: user.email, userId: user._id.toString() },
-      config.JWT_SECRET,
-      { expiresIn: '24h' }
-    );
+    const token = generateMcpToken(sessionUserFrom(user));
     res.json({ success: true, token });
   } catch (err) {
     logger.error({ err }, 'Ingest token exchange error');
@@ -531,26 +571,43 @@ export async function updateIngestSenderEmail(req: Request, res: Response) {
       return;
     }
 
-    const { ingestSenderEmail } = req.body;
-    if (ingestSenderEmail !== null && ingestSenderEmail !== undefined) {
+    const requestedSender = req.body?.ingestSenderEmail;
+    if (requestedSender !== null && requestedSender !== undefined) {
       if (
-        typeof ingestSenderEmail !== 'string' ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ingestSenderEmail)
+        typeof requestedSender !== 'string' ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedSender.trim())
       ) {
         res.status(400).json({ success: false, message: 'Invalid email address' });
         return;
       }
     }
+    const ingestSenderEmail: string | null =
+      typeof requestedSender === 'string' ? requestedSender.trim().toLowerCase() : null;
 
     const db = database.getDb();
-    await db
-      .collection('users')
-      .updateOne(
-        { _id: new ObjectId(userPayload.userId) },
-        { $set: { ingestSenderEmail: ingestSenderEmail ?? null } }
-      );
+    const userId = new ObjectId(userPayload.userId);
 
-    res.status(200).json({ success: true, data: { ingestSenderEmail: ingestSenderEmail ?? null } });
+    if (ingestSenderEmail) {
+      const claimedByAnotherUser = await db
+        .collection('users')
+        .findOne({ ingestSenderEmail, _id: { $ne: userId } }, { projection: { _id: 1 } });
+      if (claimedByAnotherUser) {
+        res.status(409).json({ success: false, message: INGEST_SENDER_TAKEN_MESSAGE });
+        return;
+      }
+    }
+
+    try {
+      await db.collection('users').updateOne({ _id: userId }, { $set: { ingestSenderEmail } });
+    } catch (updateError) {
+      if (isDuplicateKeyError(updateError)) {
+        res.status(409).json({ success: false, message: INGEST_SENDER_TAKEN_MESSAGE });
+        return;
+      }
+      throw updateError;
+    }
+
+    res.status(200).json({ success: true, data: { ingestSenderEmail } });
   } catch (err) {
     logger.error({ err }, 'Update ingest sender email error');
     res.status(500).json({ success: false, message: 'Internal server error' });
@@ -606,17 +663,21 @@ export async function changePassword(req: Request, res: Response) {
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-    // Update password
-    await usersCollection.updateOne(
-      { _id: new ObjectId(userPayload.userId) },
-      { $set: { password: hashedPassword, updatedAt: new Date() } }
-    );
+    const tokenVersion = await setPasswordAndRevokeSessions(user._id, hashedPassword);
 
     logger.info({ userId: userPayload.userId }, 'Password changed successfully');
+
+    const { fromCookie } = extractRequestToken(req);
+    const session = startSession(
+      res,
+      { ...sessionUserFrom(user), tokenVersion },
+      fromCookie ? 'cookie' : 'body'
+    );
 
     res.status(200).json({
       success: true,
       message: 'Password changed successfully',
+      ...session,
     });
   } catch (err: unknown) {
     logger.error({ err }, 'Change password error');
@@ -642,7 +703,13 @@ export async function forgotPassword(req: Request, res: Response) {
     const db = database.getDb();
     const usersCollection = db.collection('users');
 
-    const user = await usersCollection.findOne({ email: (email as string).toLowerCase() });
+    const user =
+      typeof email === 'string'
+        ? await usersCollection.findOne(
+            { email: email.toLowerCase() },
+            { collation: USER_EMAIL_COLLATION }
+          )
+        : null;
 
     // Always respond with 200 to avoid leaking email existence
     if (!user) {
@@ -748,10 +815,7 @@ export async function resetPassword(req: Request, res: Response) {
 
     // Hash new password and update
     const hashedPassword = await bcrypt.hash(newPassword, 12);
-    await usersCollection.updateOne(
-      { _id: resetTokenDoc.userId },
-      { $set: { password: hashedPassword, updatedAt: new Date() } }
-    );
+    await setPasswordAndRevokeSessions(user._id, hashedPassword);
 
     // Delete token immediately
     await resetTokensCollection.deleteOne({ _id: resetTokenDoc._id });
@@ -788,11 +852,7 @@ async function demoLoginWith(req: Request, res: Response, delivery: SessionDeliv
       return;
     }
 
-    const session = startSession(
-      res,
-      { name: demoUser.name, email: demoUser.email, id: demoUser._id.toString() },
-      delivery
-    );
+    const session = startSession(res, sessionUserFrom(demoUser), delivery);
 
     res.status(200).json({
       success: true,

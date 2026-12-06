@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { ObjectId } from 'mongodb';
+import { AnyBulkWriteOperation, Document, ObjectId } from 'mongodb';
+import { z } from 'zod';
 import database from '../database';
 import { epfSchema } from '../schemas/epf';
 import { getUserFromRequest } from '../utils/jwtHelpers';
@@ -407,12 +408,21 @@ export async function parseEpfPassbooks(req: Request, res: Response) {
   }
 }
 
-interface BulkEpfPayload {
-  organizationName: string;
-  epfAmount: number;
-  creditDay: number;
-  startDate: string;
-}
+const MAX_BULK_EPF_ACCOUNTS = 500;
+
+const bulkEpfPayloadSchema = z.object({
+  accounts: z
+    .array(
+      epfSchema.pick({
+        organizationName: true,
+        epfAmount: true,
+        creditDay: true,
+        startDate: true,
+      })
+    )
+    .min(1)
+    .max(MAX_BULK_EPF_ACCOUNTS),
+});
 
 export async function bulkUpdateEpfAccounts(req: Request, res: Response) {
   try {
@@ -422,44 +432,48 @@ export async function bulkUpdateEpfAccounts(req: Request, res: Response) {
       return;
     }
 
-    const accounts = req.body?.accounts as BulkEpfPayload[] | undefined;
-    if (!accounts?.length) {
-      res.status(400).json({ success: false, message: 'No accounts provided' });
+    const parsedPayload = bulkEpfPayloadSchema.safeParse(req.body ?? {});
+    if (!parsedPayload.success) {
+      res.status(400).json({
+        success: false,
+        message: 'No valid accounts provided',
+        errors: parsedPayload.error.issues,
+      });
       return;
     }
+    const { accounts } = parsedPayload.data;
 
-    const db = database.getDb();
-    const collection = db.collection('epfAccounts');
+    const userId = new ObjectId(user.userId);
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
+    const now = new Date();
 
-    const ops = accounts.map((acc) => {
-      const startDate = new Date(acc.startDate);
-      return collection.updateOne(
-        {
-          userId: new ObjectId(user.userId),
+    const operations: AnyBulkWriteOperation<Document>[] = accounts.map((acc) => ({
+      updateOne: {
+        filter: {
+          userId,
           organizationName: acc.organizationName,
           startDate: {
-            $gte: new Date(startDate.getTime() - FIFTEEN_DAYS_MS),
-            $lte: new Date(startDate.getTime() + FIFTEEN_DAYS_MS),
+            $gte: new Date(acc.startDate.getTime() - FIFTEEN_DAYS_MS),
+            $lte: new Date(acc.startDate.getTime() + FIFTEEN_DAYS_MS),
           },
           epfAmount: acc.epfAmount,
         },
-        {
+        update: {
           $setOnInsert: {
-            userId: new ObjectId(user.userId),
+            userId,
             organizationName: acc.organizationName,
             epfAmount: acc.epfAmount,
             creditDay: acc.creditDay,
-            startDate,
-            createdAt: new Date(),
+            startDate: acc.startDate,
+            createdAt: now,
           },
-          $set: { updatedAt: new Date() },
+          $set: { updatedAt: now },
         },
-        { upsert: true }
-      );
-    });
+        upsert: true,
+      },
+    }));
 
-    await Promise.all(ops);
+    await database.getDb().collection('epfAccounts').bulkWrite(operations, { ordered: false });
     res.status(200).json({ success: true, message: `${accounts.length} records updated` });
   } catch (error) {
     logger.error({ err: error }, 'Bulk update EPF accounts error');
