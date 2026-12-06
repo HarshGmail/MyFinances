@@ -36,6 +36,11 @@ tunnel connects outwards.
 7. **Render as a fallback.** Keep the Render services running. A Cloudflare
    Worker (`deploy/cloudflare/failover-worker.js`) sends every request to pingu
    first, and to Render only when the tunnel is down (502, 503, 504 or 530).
+   Writes (anything but GET, HEAD and OPTIONS) are not replayed on Render when
+   the backend itself answered: its responses carry `x-origin-app`, so a 502
+   from the app reaches the client as is, and only a 530, a network error or a
+   gateway error without that header fails over. The MCP server does not send
+   that header, so its writes fail over only on a 530 or a network error.
    Both use the same Atlas database and `JWT_SECRET`, so a login made on one
    works on the other. Responses carry `x-served-by: pingu` or `render`.
    Deploy it in Workers & Pages, then add the routes `api.my-finances.site/*`

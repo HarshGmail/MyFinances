@@ -39,7 +39,13 @@ import logger from './utils/logger';
 
 const app = express();
 const port = config.PORT;
+const ORIGIN_APP_HEADER = 'x-origin-app';
+const ORIGIN_APP_NAME = 'myfinances-backend';
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.setHeader(ORIGIN_APP_HEADER, ORIGIN_APP_NAME);
+  next();
+});
 // CORS configuration
 
 const corsOptions: CorsOptions = {
