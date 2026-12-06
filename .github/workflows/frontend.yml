@@ -41,18 +41,21 @@ jobs:
         run: npm ci
         working-directory: .
 
+      - name: Prettier check
+        run: npm run prettier:check
+
+      - name: Core Prettier check
+        run: npx prettier --check .
+        working-directory: packages/core
+
       - name: Core typecheck, lint and tests
         run: npm run typecheck -w @myfinances/core && npm run lint -w @myfinances/core && npm test -w @myfinances/core
         working-directory: .
 
-      - name: Build
-        run: npm run build
-        
-      - name: Prettier check
-        run: npm run prettier:check
-
       - name: Lint
         run: npm run lint
 
+      - name: Build
+        run: npm run build
         env:
           NEXT_PUBLIC_API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}

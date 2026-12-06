@@ -39,7 +39,13 @@ import logger from './utils/logger';
 
 const app = express();
 const port = config.PORT;
+const ORIGIN_APP_HEADER = 'x-origin-app';
+const ORIGIN_APP_NAME = 'myfinances-backend';
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.setHeader(ORIGIN_APP_HEADER, ORIGIN_APP_NAME);
+  next();
+});
 // CORS configuration
 
 const corsOptions: CorsOptions = {
@@ -99,9 +105,10 @@ app.use('/api/credit-cards', creditCardsRouter);
 app.use('/api', verifyRoutes);
 
 app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    database: database.isConnected() ? 'connected' : 'disconnected',
+  const databaseConnected = database.isConnected();
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? 'ok' : 'unavailable',
+    database: databaseConnected ? 'connected' : 'disconnected',
   });
 });
 

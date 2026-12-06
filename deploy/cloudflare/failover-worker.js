@@ -3,14 +3,33 @@ const FALLBACK_ORIGINS = {
   'mcp.my-finances.site': 'https://mcp-server-myfinances.onrender.com',
 };
 
-const HOME_SERVER_UNREACHABLE = new Set([502, 503, 504, 530]);
+const TUNNEL_DOWN = 530;
+
+const GATEWAY_ERRORS = new Set([502, 503, 504]);
+
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+const ORIGIN_APP_HEADER = 'x-origin-app';
+
+const HOSTS_SENDING_ORIGIN_APP_HEADER = new Set(['api.my-finances.site']);
 
 const SERVED_BY_HEADER = 'x-served-by';
+
+function cameFromGateway(request, response) {
+  const hostname = new URL(request.url).hostname;
+  return HOSTS_SENDING_ORIGIN_APP_HEADER.has(hostname) && !response.headers.has(ORIGIN_APP_HEADER);
+}
+
+function homeServerUnreachable(request, response) {
+  if (response.status === TUNNEL_DOWN) return true;
+  if (!GATEWAY_ERRORS.has(response.status)) return false;
+  return IDEMPOTENT_METHODS.has(request.method) || cameFromGateway(request, response);
+}
 
 async function fromHomeServer(request, body) {
   try {
     const response = await fetch(new Request(request, { body }));
-    return HOME_SERVER_UNREACHABLE.has(response.status) ? null : response;
+    return homeServerUnreachable(request, response) ? null : response;
   } catch {
     return null;
   }
