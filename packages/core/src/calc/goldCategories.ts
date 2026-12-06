@@ -1,4 +1,5 @@
 import type { GoldCategory, GoldTransaction } from '../types';
+import { averageCostPosition, snapDustUnits } from './averageCost';
 import xirr from './xirr';
 
 export const GOLD_CATEGORY_LABELS: Record<GoldCategory, string> = {
@@ -32,7 +33,19 @@ export function netGoldInvested(transactions: GoldHolding[]): number {
 }
 
 export function totalGoldGrams(transactions: GoldHolding[]): number {
-  return transactions.reduce((sum, tx) => sum + signedGoldGrams(tx), 0);
+  return snapDustUnits(transactions.reduce((sum, tx) => sum + signedGoldGrams(tx), 0));
+}
+
+type DatedGoldHolding = GoldHolding & Pick<GoldTransaction, 'date'>;
+
+export function goldCostBasis(transactions: DatedGoldHolding[]): number {
+  return averageCostPosition(
+    transactions.map((tx) => ({
+      date: tx.date,
+      units: signedGoldGrams(tx),
+      cost: getGoldCategory(tx) === 'purchase' ? tx.amount : 0,
+    }))
+  ).costBasis;
 }
 
 export interface GoldStats {
@@ -46,15 +59,13 @@ export interface GoldStats {
   currentPrice: number;
 }
 
-type DatedGoldHolding = GoldHolding & Pick<GoldTransaction, 'date'>;
-
 export function computeGoldStats(
   transactions: DatedGoldHolding[],
   currentRate: number,
   asOf: Date = new Date()
 ): GoldStats {
   const totalGold = totalGoldGrams(transactions);
-  const totalInvested = netGoldInvested(transactions);
+  const totalInvested = goldCostBasis(transactions);
   const currentValue = totalGold * currentRate;
   const profitLoss = currentValue - totalInvested;
   const cashFlows = transactions
