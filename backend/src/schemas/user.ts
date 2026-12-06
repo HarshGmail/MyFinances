@@ -22,6 +22,43 @@ export const monthlyPaymentSchema = z.object({
 
 export type MonthlyPayment = z.infer<typeof monthlyPaymentSchema>;
 
+const MAX_HISTORY_ENTRIES = 600;
+const MAX_NOTES_LENGTH = 500;
+
+const optionalNotes = z
+  .string()
+  .max(MAX_NOTES_LENGTH)
+  .nullish()
+  .transform((notes) => notes ?? undefined);
+
+const amountOrZero = z
+  .number()
+  .nullish()
+  .transform((amount) => amount ?? 0);
+
+export const salaryHistoryInputSchema = z
+  .array(
+    z.object({
+      baseSalary: z.number().positive(),
+      effectiveDate: z.coerce.date(),
+      notes: optionalNotes,
+    })
+  )
+  .max(MAX_HISTORY_ENTRIES);
+
+export const paymentHistoryInputSchema = z
+  .array(
+    z.object({
+      month: z.coerce.date(),
+      baseAmount: z.number().positive(),
+      bonus: amountOrZero,
+      arrears: amountOrZero,
+      totalPaid: z.number().positive(),
+      notes: optionalNotes,
+    })
+  )
+  .max(MAX_HISTORY_ENTRIES);
+
 // Zod schema for validation
 export const userSchema = z.object({
   _id: z.instanceof(ObjectId).optional(),

@@ -1,49 +1,54 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import config from '../config';
+import { extractRequestToken, verifyAuthTokenSignature } from '../utils/jwtHelpers';
 
 const DEMO_EMAIL = 'testuser@gmail.com';
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
 
-// POSTs that are data fetches, not mutations — must be allowed for demo users
-const DEMO_ALLOWED_PATHS = [
-  '/api/auth/',
+const DEMO_ALLOWED_AUTH_PATHS = [
+  '/api/auth/login',
+  '/api/auth/signup',
+  '/api/auth/demo-login',
+  '/api/auth/logout',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/mobile/login',
+  '/api/auth/mobile/signup',
+  '/api/auth/mobile/demo-login',
+  '/api/auth/mobile/refresh',
+];
+
+const DEMO_ALLOWED_READ_ONLY_POSTS = [
   '/api/crypto/getCoinPrices',
   '/api/funds/nav-history',
   '/api/vault/unlock',
+  '/api/vault/unlock/confirm',
 ];
 
+const TRAILING_SLASHES = /\/+$/;
+
+function normalizePath(path: string): string {
+  return path.replace(TRAILING_SLASHES, '').toLowerCase();
+}
+
+const DEMO_ALLOWED_PATHS = new Set(
+  [...DEMO_ALLOWED_AUTH_PATHS, ...DEMO_ALLOWED_READ_ONLY_POSTS].map(normalizePath)
+);
+
+export function isDemoAllowedPath(path: string): boolean {
+  return DEMO_ALLOWED_PATHS.has(normalizePath(path));
+}
+
 export function blockDemoMutations(req: Request, res: Response, next: NextFunction): void {
-  // Only check mutation HTTP methods
-  if (!MUTATION_METHODS.has(req.method)) {
+  if (!MUTATION_METHODS.has(req.method) || isDemoAllowedPath(req.path)) {
     next();
     return;
   }
 
-  // Whitelist paths that are allowed for demo users (data-fetch POSTs, auth endpoints)
-  if (DEMO_ALLOWED_PATHS.some((p) => req.path.startsWith(p) || req.path === p)) {
-    next();
+  const { token } = extractRequestToken(req);
+  const payload = token ? verifyAuthTokenSignature(token) : null;
+  if (payload?.email === DEMO_EMAIL) {
+    res.status(403).json({ success: false, message: 'Demo data is read-only' });
     return;
-  }
-
-  // Extract JWT from cookies or Authorization header
-  const token =
-    req.cookies?.token ||
-    (req.headers?.authorization ? req.headers.authorization.replace('Bearer ', '') : undefined);
-
-  if (!token) {
-    next();
-    return;
-  }
-
-  try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as { email?: string };
-    if (decoded.email === DEMO_EMAIL) {
-      res.status(403).json({ success: false, message: 'Demo data is read-only' });
-      return;
-    }
-  } catch {
-    // Invalid token — let downstream authentication middleware handle it
   }
 
   next();
