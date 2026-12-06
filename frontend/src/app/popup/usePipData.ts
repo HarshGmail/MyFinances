@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import _ from 'lodash';
+import groupBy from 'lodash/groupBy';
 import {
   useCryptoTransactionsQuery,
   useCryptoCoinPricesQuery,
@@ -48,7 +48,7 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
   // Calculate crypto invested map
   const cryptoInvestedMap = useMemo(() => {
     if (!cryptoTransactions) return {};
-    const grouped = _.groupBy(
+    const grouped = groupBy(
       cryptoTransactions,
       (tx) => tx.coinSymbol?.toUpperCase() || tx.coinName?.toUpperCase()
     );
@@ -87,7 +87,7 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
   // Calculate mutual funds grouping
   const mfGrouped = useMemo(() => {
     if (!mutualFundsTransactionsData) return {};
-    return _.groupBy(mutualFundsTransactionsData, 'fundName');
+    return groupBy(mutualFundsTransactionsData, 'fundName');
   }, [mutualFundsTransactionsData]);
 
   // Calculate owned mutual funds
@@ -146,7 +146,7 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
 
   const ownedStocks: OwnedStock[] = useMemo(() => {
     if (!stockTransactions) return [];
-    const grouped = _.groupBy(stockTransactions, 'stockName'); // base symbol stored as stockName
+    const grouped = groupBy(stockTransactions, 'stockName'); // base symbol stored as stockName
     return Object.entries(grouped)
       .map(([symbol, txs]) => {
         // credit = buy (+), debit = sell (-)
