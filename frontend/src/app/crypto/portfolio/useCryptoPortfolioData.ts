@@ -10,6 +10,7 @@ import {
   valueCryptoHoldings,
 } from '@myfinances/core/calc/cryptoHoldings';
 import { useUrlState } from '@/utils/useUrlState';
+import { getPastDate } from '@myfinances/core/calc/chartHelpers';
 
 export interface PortfolioItem {
   coinName: string;
@@ -66,7 +67,8 @@ export function useCryptoPortfolioData() {
 
   const selectedTimeframe =
     CRYPTO_TIMEFRAMES.find((tf) => tf.label === timeframe) || CRYPTO_TIMEFRAMES[6];
-  const timeframeStart = Date.now() - selectedTimeframe.days * 24 * 60 * 60 * 1000;
+  const timeframeDays = selectedTimeframe.days;
+  const timeframeStart = useMemo(() => getPastDate(timeframeDays), [timeframeDays]);
 
   const {
     data: transactions,

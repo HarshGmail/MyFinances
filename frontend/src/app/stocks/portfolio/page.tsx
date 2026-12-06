@@ -32,14 +32,20 @@ import Link from 'next/link';
 import { StockTransaction } from '@myfinances/core/types';
 import { StockPortfolioCard } from './StockPortfolioCard';
 
+const TIMEFRAMES = getTimeframes('1y');
+const TIMEFRAME_LABELS = TIMEFRAMES.map((t) => t.label);
+const DEFAULT_TIMEFRAME = TIMEFRAMES[4];
+
 export default function StocksPortfolioPage() {
   const { theme } = useAppStore();
   const isDark = theme === 'dark';
-  const TIMEFRAMES = getTimeframes('1y');
-  const TIMEFRAME_LABELS = useMemo(() => TIMEFRAMES.map((t) => t.label), [TIMEFRAMES]);
-  const [timeframe, setTimeframe] = useUrlState('interval', TIMEFRAMES[4].label, TIMEFRAME_LABELS);
+  const [timeframe, setTimeframe] = useUrlState(
+    'interval',
+    DEFAULT_TIMEFRAME.label,
+    TIMEFRAME_LABELS
+  );
   const selectedTimeframe = TIMEFRAMES.find((tf) => tf.label === timeframe) || TIMEFRAMES[1];
-  const timeframeStart = getPastDate(selectedTimeframe.days);
+  const timeframeDays = selectedTimeframe.days;
 
   const chartRef = useRef<HTMLDivElement>(null);
 
@@ -84,6 +90,7 @@ export default function StocksPortfolioPage() {
   const chartData = useMemo(() => {
     if (!processedPortfolioData.length || !Object.keys(priceData).length) return null;
 
+    const timeframeStart = getPastDate(timeframeDays);
     const points = combinedStockValueSeries(processedPortfolioData, priceData, timeframeStart);
     if (points.length === 0) return null;
 
@@ -98,7 +105,7 @@ export default function StocksPortfolioPage() {
         marker: { enabled: false, states: { hover: { enabled: true, radius: 4 } } },
       },
     ];
-  }, [processedPortfolioData, priceData, timeframeStart]);
+  }, [processedPortfolioData, priceData, timeframeDays]);
 
   const chartOptions = useMemo(() => {
     if (!chartData) return null;
@@ -210,11 +217,6 @@ export default function StocksPortfolioPage() {
       flatTax: 0,
     };
   }, [cgData, processedPortfolioData]);
-
-  const chartKey = useMemo(
-    () => [timeframe, timeframeStart].join('|'),
-    [timeframe, timeframeStart]
-  );
 
   if (isLoading) {
     return (
@@ -328,7 +330,7 @@ export default function StocksPortfolioPage() {
           </div>
 
           <div className="bg-transparent rounded-lg border border-border p-4">
-            <HighchartsReact highcharts={Highcharts} options={chartOptions} key={chartKey} />
+            <HighchartsReact highcharts={Highcharts} options={chartOptions} key={timeframe} />
           </div>
         </div>
       )}
