@@ -2,9 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '../client';
 import { GoldLeasesResponse, GoldTransaction, SafeGoldRatesResponse } from '../../types';
 
+export const GOLD_TRANSACTIONS_QUERY_KEY = ['goldTransactions'] as const;
+export const GOLD_LEASES_QUERY_KEY = ['goldLeases'] as const;
+
 export function useGoldTransactionsQuery() {
   return useQuery<GoldTransaction[]>({
-    queryKey: ['goldTransactions'],
+    queryKey: GOLD_TRANSACTIONS_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/gold/transactions', method: 'GET' });
       return response.data;
@@ -15,7 +18,7 @@ export function useGoldTransactionsQuery() {
 
 export function useGoldLeasesQuery() {
   return useQuery<GoldLeasesResponse>({
-    queryKey: ['goldLeases'],
+    queryKey: GOLD_LEASES_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/gold/leases', method: 'GET' });
       return response.data;

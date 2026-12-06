@@ -10,9 +10,12 @@ import {
   CoinTickerChangesResponse,
 } from '../../types';
 
+export const CRYPTO_TRANSACTIONS_QUERY_KEY = ['crypto-transactions'] as const;
+export const CRYPTO_PORTFOLIO_QUERY_KEY = ['crypto-portfolio'] as const;
+
 export function useCryptoTransactionsQuery() {
   return useQuery<CryptoTransaction[]>({
-    queryKey: ['crypto-transactions'],
+    queryKey: CRYPTO_TRANSACTIONS_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/crypto/transactions', method: 'GET' });
       return response.data;
@@ -23,7 +26,7 @@ export function useCryptoTransactionsQuery() {
 
 export function useCryptoPortfolioQuery() {
   return useQuery<CryptoPortfolioResponse>({
-    queryKey: ['crypto-portfolio'],
+    queryKey: CRYPTO_PORTFOLIO_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/crypto/portfolio', method: 'GET' });
       return response;

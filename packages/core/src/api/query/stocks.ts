@@ -7,9 +7,13 @@ import {
   StockFinancials,
 } from '../../types';
 
+export const STOCK_TRANSACTIONS_QUERY_KEY = ['stock-transactions'] as const;
+export const STOCKS_PORTFOLIO_QUERY_KEY = ['stocks-portfolio'] as const;
+export const PORTFOLIO_ANALYTICS_QUERY_KEY = ['portfolio-analytics'] as const;
+
 export function useStockTransactionsQuery() {
   return useQuery<StockTransaction[]>({
-    queryKey: ['stock-transactions'],
+    queryKey: STOCK_TRANSACTIONS_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/stocks/transactions', method: 'GET' });
       return response.data;
@@ -56,7 +60,7 @@ export function useStocksPortfolioQuery(
   { refetchInterval }: { refetchInterval?: number } = {}
 ) {
   return useQuery<StocksPortfolioResponse>({
-    queryKey: ['stocks-portfolio', withPriceData],
+    queryKey: [...STOCKS_PORTFOLIO_QUERY_KEY, withPriceData],
     queryFn: async () => {
       const response = await apiRequest({
         endpoint: withPriceData ? '/stocks/portfolio?priceData=1' : '/stocks/portfolio',
@@ -100,7 +104,7 @@ export function useStockFinancialsQuery(symbol: string) {
 
 export function usePortfolioAnalyticsQuery() {
   return useQuery<Record<string, StockFinancials>>({
-    queryKey: ['portfolio-analytics'],
+    queryKey: PORTFOLIO_ANALYTICS_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/stocks/portfolio-analytics', method: 'GET' });
       return response.data;

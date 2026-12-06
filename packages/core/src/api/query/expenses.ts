@@ -2,9 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '../client';
 import { Expense, ExpenseSummary, MonthlyInvestmentSummaryItem } from '../../types';
 
+export const MONTHLY_INVESTMENT_SUMMARY_QUERY_KEY = ['monthly-investment-summary'] as const;
+export const EXPENSES_QUERY_KEY = ['expenses'] as const;
+export const EXPENSE_SUMMARY_QUERY_KEY = ['expense-summary'] as const;
+
 export function useMonthlyInvestmentSummaryQuery(months = 12) {
   return useQuery<MonthlyInvestmentSummaryItem[]>({
-    queryKey: ['monthly-investment-summary', months],
+    queryKey: [...MONTHLY_INVESTMENT_SUMMARY_QUERY_KEY, months],
     queryFn: async () => {
       const response = await apiRequest({
         endpoint: `/expenses/monthly-investment-summary?months=${months}`,
@@ -19,7 +23,7 @@ export function useMonthlyInvestmentSummaryQuery(months = 12) {
 // Get all expenses for the authenticated user
 export function useExpensesQuery() {
   return useQuery<Expense[]>({
-    queryKey: ['expenses'],
+    queryKey: EXPENSES_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({
         endpoint: '/expenses',
@@ -82,7 +86,7 @@ export function useExpensesByFrequencyQuery(frequency: string) {
 // Get expense summary/statistics (if you have this endpoint)
 export function useExpenseSummaryQuery() {
   return useQuery<ExpenseSummary>({
-    queryKey: ['expense-summary'],
+    queryKey: EXPENSE_SUMMARY_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({
         endpoint: '/expenses/summary',
