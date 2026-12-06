@@ -3,6 +3,16 @@ import { z } from 'zod';
 import { BackendClient } from '../backendClient.js';
 import { compactJSON } from '../compact.js';
 
+type AssetCapitalGains = {
+  realizedByFY?: Record<string, unknown>;
+  currentLots?: unknown[];
+};
+
+type CapitalGainsResponse = {
+  summary?: { byFY?: Record<string, unknown> } & Record<string, unknown>;
+  byAsset?: Partial<Record<'stocks' | 'gold' | 'crypto' | 'mutualFunds', AssetCapitalGains>>;
+} & Record<string, unknown>;
+
 export function registerCapitalGainsTools(server: McpServer, client: BackendClient): void {
   server.registerTool(
     'tax_get_capital_gains',
@@ -17,7 +27,7 @@ export function registerCapitalGainsTools(server: McpServer, client: BackendClie
       }),
     },
     async ({ fy }) => {
-      const data = await client.get('/capital-gains');
+      const data = await client.get<CapitalGainsResponse>('/capital-gains');
       // If a specific FY is requested, filter the response
       if (fy && data?.summary?.byFY) {
         const filtered = {

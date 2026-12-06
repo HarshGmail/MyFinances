@@ -4,11 +4,12 @@
   "description": "MCP server for ourFinance — exposes finance tools to Claude via Streamable HTTP transport",
   "main": "dist/index.js",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node18 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:axios --external:express --external:zod --external:dotenv",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --outfile=dist/index.js --external:@modelcontextprotocol/sdk --external:axios --external:express --external:zod --external:dotenv",
     "start": "node dist/index.js",
     "dev": "nodemon --watch src --ext ts --exec \"ts-node --transpile-only src/index.ts\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "typecheck": "tsc --noEmit",
     "prettier:check": "prettier --check .",
     "prettier:fix": "prettier --write ."
   },
