@@ -2,10 +2,9 @@ import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import type { User } from '@myfinances/core/types';
 import type { MobileSession } from '@myfinances/core/api/mobileAuth';
-import { appStorage } from './storage';
+import { appStorage, SESSION_USER_KEY } from './storage';
 
 const TOKEN_KEY = 'myfinances.session.token';
-const USER_KEY = 'myfinances.session.user';
 
 interface SessionState {
   token: string | null;
@@ -18,7 +17,7 @@ interface SessionState {
 }
 
 function readStoredUser(): User | null {
-  const raw = appStorage.getString(USER_KEY);
+  const raw = appStorage.getString(SESSION_USER_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as User;
@@ -37,7 +36,7 @@ export const useSession = create<SessionState>((set) => ({
   },
   signIn: async ({ token, user }) => {
     await SecureStore.setItemAsync(TOKEN_KEY, token);
-    appStorage.set(USER_KEY, JSON.stringify(user));
+    appStorage.set(SESSION_USER_KEY, JSON.stringify(user));
     set({ token, user });
   },
   replaceToken: async (token) => {
@@ -46,7 +45,7 @@ export const useSession = create<SessionState>((set) => ({
   },
   signOut: async () => {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
-    appStorage.remove(USER_KEY);
+    appStorage.remove(SESSION_USER_KEY);
     set({ token: null, user: null });
   },
 }));
