@@ -5,11 +5,16 @@ import { useSingleMFNavHistoryQuery } from '@myfinances/core/api/query/mutual-fu
 import { useMutualFundInfoFetchQuery } from '@myfinances/core/api/query/mutual-funds-info';
 import MFSearchBar from './MFSearchBar';
 import MFHeader from './MFHeader';
-import MFNavChart from './MFNavChart';
 import MFSnapshotVerdict from './MFSnapshotVerdict';
 import MFFundamentalsGrid from './MFFundamentalsGrid';
 import { Skeleton } from '@/components/ui/skeleton';
 import { computeMFMetrics } from '@myfinances/core/calc/mfMetrics';
+import dynamic from 'next/dynamic';
+
+const MFNavChart = dynamic(() => import('./MFNavChart'), {
+  ssr: false,
+  loading: () => <Skeleton className="h-96 w-full" />,
+});
 
 export default function MFDetailPage() {
   const params = useParams();
