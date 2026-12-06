@@ -26,7 +26,7 @@ import {
   Search,
   ChevronDown,
 } from 'lucide-react';
-import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { cn } from '@/lib/utils';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
@@ -35,7 +35,7 @@ import {
   useUpdateStockTransactionMutation,
 } from '@myfinances/core/api';
 import { useSearchStockByNameQuery, useStockTransactionsQuery } from '@myfinances/core/api';
-import { debounce } from 'lodash';
+import { SEARCH_DEBOUNCE_MS, useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 
 const formSchema = z.object({
   type: z.enum(['credit', 'debit'], { required_error: 'Type is required' }),
@@ -119,10 +119,7 @@ function StocksUpdateStockPageInner() {
     if (stockSearchError) console.error('Stock search error:', stockSearchError);
   }, [stockSearchError]);
 
-  const debouncedSetStockNameInput = useMemo(
-    () => debounce((val: string) => setStockNameInput(val), 1000),
-    []
-  );
+  const debouncedSetStockNameInput = useDebouncedCallback(setStockNameInput, SEARCH_DEBOUNCE_MS);
 
   // Load cache only when NOT editing
   useEffect(() => {
