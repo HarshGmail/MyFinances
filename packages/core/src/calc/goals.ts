@@ -19,7 +19,11 @@ import { holdingXirrPercent } from './holdingXirr';
 import { calcMFPortfolio, epfContributionFlows, MFNavDataMap } from './portfolioCalculations';
 import { groupCryptoHoldings, valueCryptoHoldings } from './cryptoHoldings';
 import { goldCashFlow, netGoldInvested, totalGoldGrams } from './goldCategories';
-import { fixedDepositProgress, recurringDepositProgress } from './deposits';
+import {
+  fixedDepositProgress,
+  recurringDepositInstallments,
+  recurringDepositProgress,
+} from './deposits';
 
 const PERCENT = 100;
 const MONTHS_PER_YEAR = 12;
@@ -350,41 +354,24 @@ export function buildFixedDepositHoldings(
   });
 }
 
-function recurringDepositFlows(rd: RecurringDeposit, now: Date): GoalCashFlow[] {
-  const created = new Date(rd.dateOfCreation);
-  if (!rd.monthlyDeposit || rd.monthlyDeposit <= 0) {
-    return [{ date: created, amount: rd.amountInvested }];
-  }
-  const lastDepositDate = new Date(Math.min(now.getTime(), new Date(rd.dateOfMaturity).getTime()));
-  const flows: GoalCashFlow[] = [];
-  let deposited = 0;
-  for (
-    let month = 0;
-    addMonths(created, month) <= lastDepositDate && deposited < rd.amountInvested;
-    month++
-  ) {
-    const amount = Math.min(rd.monthlyDeposit, rd.amountInvested - deposited);
-    flows.push({ date: addMonths(created, month), amount });
-    deposited += amount;
-  }
-  return flows.length ? flows : [{ date: created, amount: rd.amountInvested }];
-}
-
 export function buildRecurringDepositHoldings(
   deposits: RecurringDeposit[],
   now: Date = new Date()
 ): GoalHolding[] {
-  return deposits.map((rd) => ({
-    assetType: 'rd',
-    assetKey: rd._id,
-    label: rd.recurringDepositName,
-    currentValue: recurringDepositProgress(rd, now).currentValue,
-    invested: rd.amountInvested,
-    cashFlows: recurringDepositFlows(rd, now),
-    ratePct: rd.rateOfInterest,
-    xirrPct: null,
-    firstInvestedAt: new Date(rd.dateOfCreation),
-  }));
+  return deposits.map((rd) => {
+    const progress = recurringDepositProgress(rd, now);
+    return {
+      assetType: 'rd',
+      assetKey: rd._id,
+      label: rd.recurringDepositName,
+      currentValue: progress.currentValue,
+      invested: progress.invested,
+      cashFlows: recurringDepositInstallments(rd, now),
+      ratePct: rd.rateOfInterest,
+      xirrPct: null,
+      firstInvestedAt: new Date(rd.dateOfCreation),
+    };
+  });
 }
 
 export function indexHoldings(holdings: GoalHolding[]): Map<string, GoalHolding> {

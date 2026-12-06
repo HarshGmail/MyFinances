@@ -24,7 +24,11 @@ import {
 import { buildAIInsightPrompt } from '../calc/aiCopy';
 import { goldCashFlow, netGoldInvested, totalGoldGrams } from '../calc/goldCategories';
 import { groupCryptoHoldings, heldCoinSymbols, valueCryptoHoldings } from '../calc/cryptoHoldings';
-import { summariseFixedDeposits, summariseRecurringDeposits } from '../calc/deposits';
+import {
+  recurringDepositInstallments,
+  summariseFixedDeposits,
+  summariseRecurringDeposits,
+} from '../calc/deposits';
 
 interface CryptoPortfolioItem {
   coinName: string;
@@ -319,7 +323,9 @@ export function useHomePortfolioData(userName: string | null | undefined) {
       flows.push({ amount: -fd.amountInvested, when: new Date(fd.dateOfCreation) })
     );
     rdData?.forEach((rd) =>
-      flows.push({ amount: -rd.amountInvested, when: new Date(rd.dateOfCreation) })
+      recurringDepositInstallments(rd).forEach((installment) =>
+        flows.push({ amount: -installment.amount, when: installment.date })
+      )
     );
     if (portfolioSummary.total.currentValue > 0)
       flows.push({ amount: portfolioSummary.total.currentValue, when: new Date() });

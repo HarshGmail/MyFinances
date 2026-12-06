@@ -66,10 +66,25 @@ describe('deposit maturity', () => {
     expect(fixedDepositMaturityAmount(fd)).toBeCloseTo(36500 + 3660, 6);
     const rd = {
       amountInvested: 12000,
+      monthlyDeposit: 1000,
       rateOfInterest: 8,
-      dateOfCreation: new Date('2025-01-01'),
-      dateOfMaturity: new Date('2026-01-01'),
+      dateOfCreation: new Date(2025, 0, 1),
+      dateOfMaturity: new Date(2026, 0, 1),
     } as RecurringDeposit;
-    expect(recurringDepositMaturityAmount(rd)).toBeCloseTo(12000 * 1.02 ** 4, 6);
+    const monthlyInstallmentsAtMaturity = Array.from(
+      { length: 12 },
+      (_, index) => 1000 * 1.02 ** ((index + 1) / 3)
+    ).reduce((sum, value) => sum + value, 0);
+    expect(recurringDepositMaturityAmount(rd)).toBeCloseTo(monthlyInstallmentsAtMaturity, 6);
+  });
+
+  it('spreads a completed legacy RD total over every installment', () => {
+    const legacyRd = {
+      amountInvested: 12000,
+      rateOfInterest: 8,
+      dateOfCreation: new Date(2025, 0, 1),
+      dateOfMaturity: new Date(2026, 0, 1),
+    } as RecurringDeposit;
+    expect(Math.round(recurringDepositMaturityAmount(legacyRd, new Date(2026, 6, 1)))).toBe(12529);
   });
 });
