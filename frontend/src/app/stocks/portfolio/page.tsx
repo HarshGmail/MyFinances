@@ -31,6 +31,7 @@ import { getProfitLossColor } from '@myfinances/core/calc/text';
 import Link from 'next/link';
 import { StockTransaction } from '@myfinances/core/types';
 import { StockPortfolioCard } from './StockPortfolioCard';
+import { computeUnrealizedGains } from '@myfinances/core/calc/unrealizedGains';
 
 const TIMEFRAMES = getTimeframes('1y');
 const TIMEFRAME_LABELS = TIMEFRAMES.map((t) => t.label);
@@ -181,41 +182,17 @@ export default function StocksPortfolioPage() {
     [stockTransactions, portfolioTotals.totalCurrentValue]
   );
 
-  // Per-stock unrealized STCG/LTCG split (what if sold today)
-  const stockUnrealizedByName = useMemo(() => {
-    const map: Record<string, { stcg: number; ltcg: number }> = {};
-    const currentLots = cgData?.byAsset?.stocks?.currentLots ?? [];
-    for (const lot of currentLots) {
-      const name = lot.stockName ?? '';
-      const row = processedPortfolioData.find((s) => s.stockName === name);
-      if (!row?.isDataAvailable) continue;
-      const gain = (row.currentPrice - lot.costPerUnit) * lot.units;
-      if (!map[name]) map[name] = { stcg: 0, ltcg: 0 };
-      if (lot.holdingDays > 365) map[name].ltcg += gain;
-      else map[name].stcg += gain;
-    }
-    return map;
-  }, [cgData, processedPortfolioData]);
-
-  const stockUnrealized = useMemo(() => {
-    const lots = cgData?.byAsset?.stocks?.currentLots ?? [];
-    let stcg = 0,
-      ltcg = 0;
-    for (const lot of lots) {
-      const row = processedPortfolioData.find((s) => s.stockName === lot.stockName);
-      if (!row?.isDataAvailable) continue;
-      const gain = (row.currentPrice - lot.costPerUnit) * lot.units;
-      if (lot.holdingDays > 365) ltcg += gain;
-      else stcg += gain;
-    }
-    return {
-      stcg,
-      ltcg,
-      flat30: 0,
-      stcgTax: Math.max(0, stcg) * 0.2,
-      ltcgTax: Math.max(0, ltcg) * 0.125,
-      flatTax: 0,
-    };
+  const { totals: stockUnrealized, byKey: stockUnrealizedByName } = useMemo(() => {
+    const priceByStock = new Map(
+      processedPortfolioData
+        .filter((row) => row.isDataAvailable)
+        .map((row) => [row.stockName, row.currentPrice])
+    );
+    const lots = (cgData?.byAsset?.stocks?.currentLots ?? []).map((lot) => ({
+      ...lot,
+      key: lot.stockName ?? '',
+    }));
+    return computeUnrealizedGains(lots, priceByStock, 'stocks');
   }, [cgData, processedPortfolioData]);
 
   if (isLoading) {

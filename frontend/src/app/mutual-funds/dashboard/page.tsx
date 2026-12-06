@@ -31,6 +31,7 @@ import { getProfitLossColor } from '@myfinances/core/calc/text';
 import { buildMfDailySummary } from '@myfinances/core/calc/mfDailyMoves';
 import { buildMfValueSeries, SeriesPoint } from '@myfinances/core/calc/mfValueSeries';
 import MfTodaySection from './MfTodaySection';
+import { computeUnrealizedGains } from '@myfinances/core/calc/unrealizedGains';
 
 const HighchartsReact = dynamic(() => import('highcharts-react-official'), { ssr: false });
 
@@ -67,51 +68,21 @@ export default function MutualFundsDashboardPage() {
     return buildMfFundRows(mutualFundsTransactionsData, mfInfoData, navDataMap);
   }, [mfInfoData, mutualFundsTransactionsData, navDataMap]);
 
-  const mfUnrealized = useMemo(() => {
-    const lots = cgData?.byAsset?.mutualFunds?.currentLots ?? [];
-    let stcg = 0,
-      ltcg = 0;
-    for (const lot of lots) {
-      const info = mfInfoData?.find((i) => i.fundName === lot.fundName);
-      const schemeNumber = info?.schemeNumber;
-      const navInfo = schemeNumber ? navDataMap[schemeNumber] : null;
-      if (!navInfo) continue;
-      const costPerUnit = Number(lot.costPerUnit);
-      const units = Number(lot.units);
-      if (!Number.isFinite(costPerUnit) || !Number.isFinite(units)) continue;
-      const gain = (navInfo.nav - costPerUnit) * units;
-      if (lot.holdingDays > 365) ltcg += gain;
-      else stcg += gain;
-    }
-    return {
-      stcg,
-      ltcg,
-      flat30: 0,
-      stcgTax: Math.max(0, stcg) * 0.2,
-      ltcgTax: Math.max(0, ltcg) * 0.125,
-      flatTax: 0,
-    };
-  }, [cgData, mfInfoData, navDataMap]);
-
-  // Per-fund unrealized STCG/LTCG split (what if sold today)
-  const mfUnrealizedByFund = useMemo(() => {
-    const map: Record<string, { stcg: number; ltcg: number }> = {};
-    const currentLots = cgData?.byAsset?.mutualFunds?.currentLots ?? [];
-    for (const lot of currentLots) {
-      const name = lot.fundName ?? '';
-      const info = mfInfoData?.find((i) => i.fundName === name);
-      const schemeNumber = info?.schemeNumber;
-      const navInfo = schemeNumber ? navDataMap[schemeNumber] : null;
-      if (!navInfo) continue;
-      const costPerUnit = Number(lot.costPerUnit);
-      const units = Number(lot.units);
-      if (!Number.isFinite(costPerUnit) || !Number.isFinite(units)) continue;
-      const gain = (navInfo.nav - costPerUnit) * units;
-      if (!map[name]) map[name] = { stcg: 0, ltcg: 0 };
-      if (lot.holdingDays > 365) map[name].ltcg += gain;
-      else map[name].stcg += gain;
-    }
-    return map;
+  const { totals: mfUnrealized, byKey: mfUnrealizedByFund } = useMemo(() => {
+    const schemeByFund = new Map<string, number>();
+    mfInfoData?.forEach(({ fundName, schemeNumber }) => {
+      if (fundName && !schemeByFund.has(fundName)) schemeByFund.set(fundName, schemeNumber);
+    });
+    const navByFund = new Map<string, number>();
+    schemeByFund.forEach((schemeNumber, fundName) => {
+      const navInfo = navDataMap[schemeNumber];
+      if (navInfo) navByFund.set(fundName, navInfo.nav);
+    });
+    const lots = (cgData?.byAsset?.mutualFunds?.currentLots ?? []).map((lot) => ({
+      ...lot,
+      key: lot.fundName ?? '',
+    }));
+    return computeUnrealizedGains(lots, navByFund, 'mutualFunds');
   }, [cgData, mfInfoData, navDataMap]);
 
   // Summary calculations for cards

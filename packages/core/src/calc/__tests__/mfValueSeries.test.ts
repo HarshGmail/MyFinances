@@ -34,7 +34,12 @@ describe('buildMfValueSeries', () => {
     const result = buildMfValueSeries(
       [tx('A', 'credit', '2024-01-01', 10, 1000)],
       funds,
-      { 1: navs([['01-01-2024', 100], ['03-01-2024', 110]]) },
+      {
+        1: navs([
+          ['01-01-2024', 100],
+          ['03-01-2024', 110],
+        ]),
+      },
       today
     );
     const { valuation, invested } = result.byFund.A;
@@ -48,7 +53,12 @@ describe('buildMfValueSeries', () => {
     const result = buildMfValueSeries(
       [tx('A', 'credit', '2024-01-01', 10, 1000), tx('A', 'debit', '2024-01-03', 4, 480)],
       funds,
-      { 1: navs([['01-01-2024', 100], ['03-01-2024', 120]]) },
+      {
+        1: navs([
+          ['01-01-2024', 100],
+          ['03-01-2024', 120],
+        ]),
+      },
       today
     );
     const { valuation, invested } = result.byFund.A;
