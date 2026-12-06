@@ -19,8 +19,11 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { holdingXirrPercent } from '@myfinances/core/calc/holdingXirr';
-import { buildMfFundRows, latestNavMap } from '@myfinances/core/calc/portfolioCalculations';
+import {
+  buildMfFundRows,
+  latestNavMap,
+  summariseMfRows,
+} from '@myfinances/core/calc/portfolioCalculations';
 import { SummaryStatCard } from '@/components/custom/SummaryStatCard';
 import { MobileDataCard, MobileDataMetric } from '@/components/custom/MobileDataCard';
 import dynamic from 'next/dynamic';
@@ -89,16 +92,11 @@ export default function MutualFundsDashboardPage() {
 
   // Summary calculations for cards
   const summary = useMemo(() => {
-    const totalInvested = tableData.reduce((sum, row) => sum + row.totalInvested, 0);
-    const totalCurrentValue = tableData.reduce((sum, row) => sum + (row.currentValue ?? 0), 0);
-    const xirrValue =
-      mutualFundsTransactionsData && tableData.length > 0
-        ? holdingXirrPercent(mutualFundsTransactionsData, totalCurrentValue)
-        : null;
+    const rowsSummary = summariseMfRows(tableData, mutualFundsTransactionsData ?? []);
     return {
-      totalInvested,
-      totalCurrentValue,
-      xirrValue,
+      totalInvested: rowsSummary.invested,
+      totalCurrentValue: rowsSummary.currentValue,
+      xirrValue: mutualFundsTransactionsData ? rowsSummary.xirr : null,
     };
   }, [tableData, mutualFundsTransactionsData]);
   const dailySummary = useMemo(() => {

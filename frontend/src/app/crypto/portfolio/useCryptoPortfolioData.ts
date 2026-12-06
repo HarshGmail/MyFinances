@@ -2,27 +2,19 @@ import { useMemo, useCallback, useRef } from 'react';
 import { useCryptoCoinPricesQuery, useCryptoTransactionsQuery } from '@myfinances/core/api';
 import { useMultipleCoinCandlesQuery } from '@myfinances/core/api/query/crypto';
 import { useCapitalGainsQuery } from '@myfinances/core/api/query/capitalGains';
-import { holdingXirrPercent } from '@myfinances/core/calc/holdingXirr';
 import { computeUnrealizedGains } from '@myfinances/core/calc/unrealizedGains';
 import { CryptoTransaction } from '@myfinances/core/types';
 import {
+  CryptoPosition,
   groupCryptoHoldings,
   heldCoinSymbols,
+  summariseCryptoPositions,
   valueCryptoHoldings,
 } from '@myfinances/core/calc/cryptoHoldings';
 import { useUrlState } from '@/utils/useUrlState';
 import { getPastDate } from '@myfinances/core/calc/chartHelpers';
 
-export interface PortfolioItem {
-  coinName: string;
-  currency: string;
-  balance: number;
-  currentPrice: number | null;
-  investedAmount: number;
-  currentValue: number;
-  profitLoss: number;
-  profitLossPercentage: number;
-}
+export type PortfolioItem = CryptoPosition;
 
 export const CRYPTO_TIMEFRAMES = [
   { label: '1D', days: 1 },
@@ -117,22 +109,22 @@ export function useCryptoPortfolioData() {
     return m;
   }, [portfolioData]);
 
-  const summary = useMemo(() => {
-    const totalInvested = portfolioData.reduce((s, i) => s + i.investedAmount, 0);
-    const totalCurrentValue = portfolioData.reduce((s, i) => s + i.currentValue, 0);
-    const totalProfitLoss = totalCurrentValue - totalInvested;
-    return {
-      totalInvested,
-      totalCurrentValue,
-      totalProfitLoss,
-      totalProfitLossPercentage: totalInvested > 0 ? (totalProfitLoss / totalInvested) * 100 : 0,
-    };
-  }, [portfolioData]);
-
-  const xirrValue = useMemo(
-    () => (transactions ? holdingXirrPercent(transactions, summary.totalCurrentValue) : null),
-    [transactions, summary.totalCurrentValue]
+  const positionsSummary = useMemo(
+    () => summariseCryptoPositions(portfolioData, transactions ?? []),
+    [portfolioData, transactions]
   );
+
+  const summary = useMemo(
+    () => ({
+      totalInvested: positionsSummary.invested,
+      totalCurrentValue: positionsSummary.currentValue,
+      totalProfitLoss: positionsSummary.profitLoss,
+      totalProfitLossPercentage: positionsSummary.profitLossPercentage,
+    }),
+    [positionsSummary]
+  );
+
+  const xirrValue = transactions ? positionsSummary.xirr : null;
 
   const coinSymbols = useMemo(
     () => portfolioData.map((c) => c.currency).filter(Boolean),

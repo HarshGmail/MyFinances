@@ -238,7 +238,7 @@ export const RECURRING_DEPOSIT_KIND: DepositKind<
     },
     {
       name: 'amountInvested',
-      label: 'Amount Invested',
+      label: 'Total Deposited So Far',
       input: 'amount',
       placeholder: '100000',
     },
@@ -283,7 +283,7 @@ export const RECURRING_DEPOSIT_KIND: DepositKind<
         id: rd._id,
         name: rd.recurringDepositName,
         platform: rd.platform,
-        amountInvested: rd.amountInvested,
+        amountInvested: recurringDepositProgress(rd, now).invested,
         rateOfInterest: rd.rateOfInterest,
         dateOfCreation: rd.dateOfCreation,
         dateOfMaturity: rd.dateOfMaturity,
