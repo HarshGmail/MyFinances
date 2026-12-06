@@ -5,12 +5,14 @@ export function MobileDataCard({
   headline,
   subline,
   columns = 3,
+  actions,
   children,
 }: {
   title: React.ReactNode;
   headline?: React.ReactNode;
   subline?: React.ReactNode;
   columns?: 2 | 3;
+  actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const gridColumns = columns === 2 ? 'grid-cols-2' : 'grid-cols-3';
@@ -27,6 +29,7 @@ export function MobileDataCard({
         )}
       </div>
       <div className={`grid ${gridColumns} gap-x-3 gap-y-2 mt-3`}>{children}</div>
+      {actions && <div className="mt-2 flex justify-end gap-1">{actions}</div>}
     </div>
   );
 }
