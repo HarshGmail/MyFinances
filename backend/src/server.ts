@@ -99,9 +99,10 @@ app.use('/api/credit-cards', creditCardsRouter);
 app.use('/api', verifyRoutes);
 
 app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    database: database.isConnected() ? 'connected' : 'disconnected',
+  const databaseConnected = database.isConnected();
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? 'ok' : 'unavailable',
+    database: databaseConnected ? 'connected' : 'disconnected',
   });
 });
 

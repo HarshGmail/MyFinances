@@ -20,7 +20,9 @@ tunnel connects outwards.
    change, so either allow `0.0.0.0/0` (the password still protects it) or
    update it when it changes.
 3. **Start it locally first:** `deploy/home/myfinances up`. Check
-   `curl localhost:5000/api/health` says the database is connected.
+   `curl localhost:5000/api/health` says the database is connected. It
+   answers 503 while the database is not connected, which marks the
+   container unhealthy and fails `up`.
 4. **Cloudflare.** Add `my-finances.site` to a free Cloudflare account and
    switch the nameservers at Namecheap to the two Cloudflare gives you. Copy
    the existing records first: `www` and the apex point at Vercel, and must
