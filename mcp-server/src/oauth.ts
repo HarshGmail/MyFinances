@@ -14,9 +14,11 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { exchangeIngestToken, isIngestTokenRejected } from './backendClient.js';
+import { ExpiringStore } from './expiringStore.js';
 import { log, logError } from './logger.js';
+import { isAllowedRedirectUri, parseAllowedRedirectUris } from './redirectUris.js';
 
 const SITE_URL = (process.env.SITE_URL ?? 'https://mcp.my-finances.site').replace(/\/$/, '');
 const FRONTEND_URL = (process.env.FRONTEND_URL ?? 'https://www.my-finances.site').replace(
@@ -26,35 +28,101 @@ const FRONTEND_URL = (process.env.FRONTEND_URL ?? 'https://www.my-finances.site'
 
 // ─── In-memory stores (single process — fine for personal use) ───────────────
 
+const ALLOWED_REDIRECT_URIS = parseAllowedRedirectUris(process.env.OAUTH_ALLOWED_REDIRECT_URIS);
+
+const MINUTE_MS = 60 * 1000;
+const REGISTERED_CLIENT_TTL_MS = 30 * 24 * 60 * MINUTE_MS;
+const PENDING_REQUEST_TTL_MS = 10 * MINUTE_MS;
+const PENDING_CODE_TTL_MS = 5 * MINUTE_MS;
+const MAX_REGISTERED_CLIENTS = 500;
+const MAX_PENDING_REQUESTS = 1000;
+const MAX_PENDING_CODES = 1000;
+const MAX_CLIENT_NAME_LENGTH = 100;
+const DEFAULT_CLIENT_NAME = 'MCP Client';
+const PKCE_S256_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+interface RegisteredClient {
+  clientName: string;
+  redirectUris: string[];
+}
+
 interface PendingRequest {
+  clientId?: string;
+  clientName: string;
   redirectUri: string;
   state?: string;
-  codeChallenge?: string;
-  codeChallengeMethod?: string;
+  codeChallenge: string;
   resource?: string;
-  expiresAt: number;
 }
 
 interface PendingCode {
   ingestToken: string;
-  codeChallenge?: string;
-  codeChallengeMethod?: string;
+  clientId?: string;
+  redirectUri: string;
+  codeChallenge: string;
   resource?: string;
-  expiresAt: number;
 }
 
-const pendingRequests = new Map<string, PendingRequest>();
-const pendingCodes = new Map<string, PendingCode>();
+const registeredClients = new ExpiringStore<RegisteredClient>(
+  REGISTERED_CLIENT_TTL_MS,
+  MAX_REGISTERED_CLIENTS
+);
+const pendingRequests = new ExpiringStore<PendingRequest>(
+  PENDING_REQUEST_TTL_MS,
+  MAX_PENDING_REQUESTS
+);
+const pendingCodes = new ExpiringStore<PendingCode>(PENDING_CODE_TTL_MS, MAX_PENDING_CODES);
 
 // Prune expired entries every 10 minutes
 setInterval(
   () => {
-    const now = Date.now();
-    for (const [k, v] of pendingRequests) if (v.expiresAt < now) pendingRequests.delete(k);
-    for (const [k, v] of pendingCodes) if (v.expiresAt < now) pendingCodes.delete(k);
+    registeredClients.pruneExpired();
+    pendingRequests.pruneExpired();
+    pendingCodes.pruneExpired();
   },
   10 * 60 * 1000
-);
+).unref();
+
+function oauthError(res: Response, error: string, description: string): void {
+  res.status(400).json({ error, error_description: description });
+}
+
+function buildRedirectUrl(redirectUri: string, params: Record<string, string | undefined>): string {
+  const url = new URL(redirectUri);
+  for (const [name, value] of Object.entries(params)) {
+    if (value) url.searchParams.set(name, value);
+  }
+  return url.toString();
+}
+
+function redirectWithError(
+  res: Response,
+  redirectUri: string,
+  error: string,
+  description: string,
+  state?: string
+): void {
+  res.redirect(
+    302,
+    buildRedirectUrl(redirectUri, { error, error_description: description, state })
+  );
+}
+
+function sanitizeClientName(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_CLIENT_NAME;
+  const trimmed = raw.trim().slice(0, MAX_CLIENT_NAME_LENGTH);
+  return trimmed === '' ? DEFAULT_CLIENT_NAME : trimmed;
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function pkceVerifierMatches(codeVerifier: string, codeChallenge: string): boolean {
+  const computed = Buffer.from(createHash('sha256').update(codeVerifier).digest('base64url'));
+  const expected = Buffer.from(codeChallenge);
+  return computed.length === expected.length && timingSafeEqual(computed, expected);
+}
 
 // ─── Router ──────────────────────────────────────────────────────────────────
 
@@ -93,16 +161,38 @@ router.get('/.well-known/oauth-authorization-server', (_req: Request, res: Respo
 
 // RFC 7591 — Dynamic Client Registration
 // Claude.ai registers itself before starting the OAuth flow.
-// We accept any registration and echo back a client_id — we don't enforce it.
 router.post('/oauth/register', (req: Request, res: Response) => {
-  const { client_name, redirect_uris } = req.body as Record<string, unknown>;
+  const { client_name, redirect_uris } = (req.body ?? {}) as Record<string, unknown>;
+
+  if (!Array.isArray(redirect_uris) || redirect_uris.length === 0) {
+    logError('OAuth', 'Registration rejected — redirect_uris missing');
+    oauthError(res, 'invalid_redirect_uri', 'redirect_uris must be a non-empty array');
+    return;
+  }
+  const disallowed = redirect_uris.filter(
+    (uri) => !isAllowedRedirectUri(uri, ALLOWED_REDIRECT_URIS)
+  );
+  if (disallowed.length > 0) {
+    logError(
+      'OAuth',
+      `Registration rejected — redirect_uris not allowed: ${disallowed.join(', ')}`
+    );
+    oauthError(res, 'invalid_redirect_uri', 'One or more redirect_uris are not allowed');
+    return;
+  }
+
   const clientId = randomBytes(16).toString('hex');
-  log('OAuth', `Client registered: ${client_name ?? 'unknown'} → client_id=${clientId}`);
+  const client: RegisteredClient = {
+    clientName: sanitizeClientName(client_name),
+    redirectUris: redirect_uris as string[],
+  };
+  registeredClients.set(clientId, client);
+  log('OAuth', `Client registered: ${client.clientName} → client_id=${clientId}`);
   res.status(201).json({
     client_id: clientId,
-    client_name: client_name ?? 'MCP Client',
-    redirect_uris: redirect_uris ?? [],
-    grant_types: ['authorization_code'],
+    client_name: client.clientName,
+    redirect_uris: client.redirectUris,
+    grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     token_endpoint_auth_method: 'none',
   });
@@ -110,74 +200,139 @@ router.post('/oauth/register', (req: Request, res: Response) => {
 
 // GET /oauth/authorize — redirect to the frontend connect page
 router.get('/oauth/authorize', (req: Request, res: Response) => {
-  const { response_type, redirect_uri, state, code_challenge, code_challenge_method, resource } =
-    req.query as Record<string, string>;
+  const query = req.query as Record<string, unknown>;
+  const redirectUri = asOptionalString(query.redirect_uri);
+  const clientId = asOptionalString(query.client_id);
+  const state = asOptionalString(query.state);
+  const codeChallenge = asOptionalString(query.code_challenge);
+  const codeChallengeMethod = asOptionalString(query.code_challenge_method);
+  const resource = asOptionalString(query.resource);
 
-  if (response_type !== 'code') {
-    res.status(400).json({ error: 'unsupported_response_type' });
+  if (!redirectUri || !isAllowedRedirectUri(redirectUri, ALLOWED_REDIRECT_URIS)) {
+    logError('OAuth', `Authorize rejected — redirect_uri not allowed: ${redirectUri ?? 'none'}`);
+    oauthError(res, 'invalid_request', 'redirect_uri is missing or not allowed');
     return;
   }
-  if (!redirect_uri) {
-    res.status(400).json({ error: 'invalid_request', error_description: 'redirect_uri required' });
+
+  const registeredClient = clientId ? registeredClients.get(clientId) : undefined;
+  if (registeredClient && !registeredClient.redirectUris.includes(redirectUri)) {
+    logError('OAuth', `Authorize rejected — redirect_uri not registered for client_id=${clientId}`);
+    oauthError(res, 'invalid_request', 'redirect_uri is not registered for this client');
+    return;
+  }
+
+  if (query.response_type !== 'code') {
+    redirectWithError(
+      res,
+      redirectUri,
+      'unsupported_response_type',
+      'Only code is supported',
+      state
+    );
+    return;
+  }
+  if (!codeChallenge || !PKCE_S256_CHALLENGE_PATTERN.test(codeChallenge)) {
+    redirectWithError(
+      res,
+      redirectUri,
+      'invalid_request',
+      'A valid code_challenge is required',
+      state
+    );
+    return;
+  }
+  if (codeChallengeMethod !== 'S256') {
+    redirectWithError(
+      res,
+      redirectUri,
+      'invalid_request',
+      'code_challenge_method must be S256',
+      state
+    );
     return;
   }
 
   const requestId = randomBytes(16).toString('hex');
   pendingRequests.set(requestId, {
-    redirectUri: redirect_uri,
+    clientId,
+    clientName: registeredClient?.clientName ?? DEFAULT_CLIENT_NAME,
+    redirectUri,
     state,
-    codeChallenge: code_challenge,
-    codeChallengeMethod: code_challenge_method ?? 'S256',
+    codeChallenge,
     resource,
-    expiresAt: Date.now() + 10 * 60 * 1000, // 10 min to complete
   });
   log(
     'OAuth',
-    `Authorize started → request_id=${requestId} resource=${resource ?? 'none'} redirect_uri=${redirect_uri}`
+    `Authorize started → request_id=${requestId} client_id=${clientId ?? 'none'} resource=${resource ?? 'none'} redirect_uri=${redirectUri}`
   );
 
-  // Redirect to the frontend connect page — user is already logged in there,
-  // so the page can fetch their ingest token and complete the flow automatically.
   const connectUrl = new URL(`${FRONTEND_URL}/connect-mcp`);
   connectUrl.searchParams.set('request_id', requestId);
   res.redirect(302, connectUrl.toString());
 });
 
-// POST /oauth/authorize — called by the frontend connect page with the ingest token
-router.post('/oauth/authorize', (req: Request, res: Response) => {
-  const { request_id, ingest_token } = req.body as Record<string, string>;
+router.get('/oauth/request/:requestId', (req: Request, res: Response) => {
+  const pending = pendingRequests.get(req.params.requestId);
+  if (!pending) {
+    res.status(404).json({ error: 'Authorization request expired. Please try again.' });
+    return;
+  }
+  res.json({
+    client_name: pending.clientName,
+    redirect_host: new URL(pending.redirectUri).host,
+  });
+});
 
-  const pending = pendingRequests.get(request_id);
-  if (!pending || Date.now() > pending.expiresAt) {
-    pendingRequests.delete(request_id);
-    logError('OAuth', `Authorize submitted with expired/unknown request_id=${request_id}`);
+router.post('/oauth/deny', (req: Request, res: Response) => {
+  const { request_id } = (req.body ?? {}) as Record<string, unknown>;
+  const pending = pendingRequests.take(asOptionalString(request_id) ?? '');
+  if (!pending) {
     res.status(400).json({ error: 'Authorization request expired. Please try again.' });
     return;
   }
-  if (!ingest_token?.trim()) {
+
+  log('OAuth', `Authorization denied by user for client_id=${pending.clientId ?? 'none'}`);
+  res.json({
+    redirect_url: buildRedirectUrl(pending.redirectUri, {
+      error: 'access_denied',
+      error_description: 'The user denied access',
+      state: pending.state,
+    }),
+  });
+});
+
+// POST /oauth/authorize — called by the frontend connect page with the ingest token
+router.post('/oauth/authorize', (req: Request, res: Response) => {
+  const { request_id, ingest_token } = (req.body ?? {}) as Record<string, unknown>;
+  const requestId = asOptionalString(request_id) ?? '';
+
+  const pending = pendingRequests.get(requestId);
+  if (!pending) {
+    logError('OAuth', `Authorize submitted with expired/unknown request_id=${requestId}`);
+    res.status(400).json({ error: 'Authorization request expired. Please try again.' });
+    return;
+  }
+  const ingestToken = typeof ingest_token === 'string' ? ingest_token.trim() : '';
+  if (!ingestToken) {
     logError('OAuth', 'Authorize submitted with empty ingest_token');
     res.status(400).json({ error: 'Ingest token is required.' });
     return;
   }
 
-  pendingRequests.delete(request_id);
+  pendingRequests.delete(requestId);
 
   const code = randomBytes(32).toString('hex');
   pendingCodes.set(code, {
-    ingestToken: ingest_token.trim(),
+    ingestToken,
+    clientId: pending.clientId,
+    redirectUri: pending.redirectUri,
     codeChallenge: pending.codeChallenge,
-    codeChallengeMethod: pending.codeChallengeMethod,
     resource: pending.resource,
-    expiresAt: Date.now() + 5 * 60 * 1000, // code valid for 5 min
   });
 
-  log('OAuth', `Token accepted — code issued, redirecting to Claude.ai callback`);
+  log('OAuth', `Token accepted — code issued, redirecting to ${new URL(pending.redirectUri).host}`);
 
-  const redirectUrl = new URL(pending.redirectUri);
-  redirectUrl.searchParams.set('code', code);
-  if (pending.state) redirectUrl.searchParams.set('state', pending.state);
-
-  res.json({ redirect_url: redirectUrl.toString() });
+  res.json({ redirect_url: buildRedirectUrl(pending.redirectUri, { code, state: pending.state }) });
 });
 
 function respondWithToken(res: Response, ingestToken: string): void {
@@ -223,7 +378,8 @@ async function handleRefreshGrant(refreshToken: string | undefined, res: Respons
 
 // POST /oauth/token — exchange code for access_token
 router.post('/oauth/token', async (req: Request, res: Response) => {
-  const { grant_type, code, code_verifier, refresh_token } = req.body as Record<string, string>;
+  const { grant_type, code, code_verifier, refresh_token, redirect_uri, client_id } = (req.body ??
+    {}) as Record<string, string | undefined>;
 
   if (grant_type === 'refresh_token') {
     try {
@@ -239,39 +395,38 @@ router.post('/oauth/token', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'unsupported_grant_type' });
     return;
   }
-  if (!code) {
+  if (typeof code !== 'string' || !code) {
     res.status(400).json({ error: 'invalid_request', error_description: 'code required' });
     return;
   }
 
-  const pending = pendingCodes.get(code);
-  if (!pending || Date.now() > pending.expiresAt) {
-    pendingCodes.delete(code);
+  const pending = pendingCodes.take(code);
+  if (!pending) {
     logError('OAuth', `Token exchange failed — code expired or not found`);
-    res
-      .status(400)
-      .json({ error: 'invalid_grant', error_description: 'Code expired or not found' });
+    oauthError(res, 'invalid_grant', 'Code expired or not found');
     return;
   }
 
-  // Verify PKCE (S256) if code_challenge was provided during authorization
-  if (pending.codeChallenge) {
-    if (!code_verifier) {
-      logError('OAuth', 'Token exchange failed — code_verifier missing');
-      res.status(400).json({ error: 'invalid_grant', error_description: 'code_verifier required' });
-      return;
-    }
-    const computed = createHash('sha256').update(code_verifier).digest('base64url');
-    if (computed !== pending.codeChallenge) {
-      logError('OAuth', 'Token exchange failed — PKCE verification mismatch');
-      res
-        .status(400)
-        .json({ error: 'invalid_grant', error_description: 'PKCE verification failed' });
-      return;
-    }
+  if (redirect_uri !== undefined && redirect_uri !== pending.redirectUri) {
+    logError('OAuth', 'Token exchange failed — redirect_uri mismatch');
+    oauthError(res, 'invalid_grant', 'redirect_uri does not match the authorization request');
+    return;
   }
-
-  pendingCodes.delete(code);
+  if (client_id !== undefined && pending.clientId !== undefined && client_id !== pending.clientId) {
+    logError('OAuth', 'Token exchange failed — client_id mismatch');
+    oauthError(res, 'invalid_grant', 'client_id does not match the authorization request');
+    return;
+  }
+  if (typeof code_verifier !== 'string' || !code_verifier) {
+    logError('OAuth', 'Token exchange failed — code_verifier missing');
+    oauthError(res, 'invalid_grant', 'code_verifier required');
+    return;
+  }
+  if (!pkceVerifierMatches(code_verifier, pending.codeChallenge)) {
+    logError('OAuth', 'Token exchange failed — PKCE verification mismatch');
+    oauthError(res, 'invalid_grant', 'PKCE verification failed');
+    return;
+  }
 
   log('OAuth', `Token exchange succeeded — issuing access_token bound to ${SITE_URL}/mcp`);
 
