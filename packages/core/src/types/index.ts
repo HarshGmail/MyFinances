@@ -31,18 +31,6 @@ export interface CoinCandle {
   time: number;
 }
 
-export interface CoinDCXBalance {
-  balance: number;
-  locked_balance: number;
-  currency: string;
-}
-
-export interface CoinDCXUserBalanceResponse {
-  success: boolean;
-  message: string;
-  data: CoinDCXBalance[];
-}
-
 export interface CoinPricesResponse {
   success: boolean;
   message: string;

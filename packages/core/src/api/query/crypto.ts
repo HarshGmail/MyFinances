@@ -3,7 +3,6 @@ import { apiRequest } from '../client';
 import {
   CryptoTransaction,
   CryptoPortfolioResponse,
-  CoinDCXUserBalanceResponse,
   CoinPricesResponse,
   CoinCandle,
   CoinSearchResult,
@@ -33,21 +32,6 @@ export function useCryptoPortfolioQuery() {
     },
     staleTime: 30 * 1000, // Cache for 30 seconds (frequent price updates)
     refetchInterval: 60 * 1000, // Refetch every minute for live prices
-  });
-}
-
-export function useCryptoUserBalanceQuery() {
-  return useQuery<CoinDCXUserBalanceResponse>({
-    queryKey: ['crypto-user-balances'],
-    queryFn: async () => {
-      const response = await apiRequest({
-        endpoint: '/crypto/getUserCryptoBalance',
-        method: 'GET',
-      });
-      return response;
-    },
-    staleTime: 60 * 1000 * 5, // Cache for 5 minutes
-    refetchInterval: 60 * 1000 * 10, // Refetch every 10 minutes
   });
 }
 
