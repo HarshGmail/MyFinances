@@ -99,6 +99,11 @@ export default function MutualFundsScreen() {
       >
         <Row label="Invested" value={formatCurrency(totals.invested)} />
         <Row label="XIRR" value={formatOptionalPercent(totals.xirr)} />
+        {totals.unpricedFunds.length > 0 && (
+          <Text className="text-xs text-muted">
+            NAV unavailable for {totals.unpricedFunds.join(', ')}; totals leave them out.
+          </Text>
+        )}
       </SummaryCard>
 
       {daily && daily.funds.length > 0 && (

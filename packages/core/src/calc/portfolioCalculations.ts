@@ -8,6 +8,7 @@ import { MutualFundTransaction, MutualFundInfo, EpfTimelineSummary, EpfAccount }
 import groupBy from 'lodash/groupBy';
 import { differenceInMonths } from 'date-fns';
 import { holdingXirrPercent } from './holdingXirr';
+import { snapDustUnits } from './averageCost';
 
 // ── Mutual Funds ─────────────────────────────────────────────────────────────
 
@@ -51,9 +52,8 @@ export function calcMFPortfolio(
       .reduce((s, tx) => s + tx.amount, 0);
     const avgCostPerUnit = totalCreditUnits > 0 ? totalCreditAmount / totalCreditUnits : 0;
 
-    const totalUnits = txs.reduce(
-      (sum, tx) => sum + (tx.type === 'credit' ? tx.numOfUnits : -tx.numOfUnits),
-      0
+    const totalUnits = snapDustUnits(
+      txs.reduce((sum, tx) => sum + (tx.type === 'credit' ? tx.numOfUnits : -tx.numOfUnits), 0)
     );
     // Amount invested = cost basis of remaining units (avg cost method).
     // Subtracting sale proceeds instead of cost was causing negative invested values.
@@ -168,20 +168,43 @@ export interface MFRowsSummary {
   profitLoss: number;
   profitLossPercentage: number;
   xirr: number | null;
+  unpricedFunds: string[];
+}
+
+function isUnpricedHolding(row: MFFundData): boolean {
+  return row.totalUnits > 0 && row.currentValue === null;
+}
+
+export function unpricedFundNames(rows: MFFundData[]): string[] {
+  return rows.filter(isUnpricedHolding).map((row) => row.fundName);
+}
+
+export function pricedFundTransactions(
+  transactions: MutualFundTransaction[],
+  unpricedFunds: string[]
+): MutualFundTransaction[] {
+  const unpriced = new Set(unpricedFunds);
+  return transactions.filter((tx) => !unpriced.has(tx.fundName));
 }
 
 export function summariseMfRows(
-  rows: MFFundRow[],
-  transactions: MutualFundTransaction[]
+  rows: MFFundData[],
+  transactions: MutualFundTransaction[],
+  asOf: Date = new Date()
 ): MFRowsSummary {
-  const invested = rows.reduce((sum, row) => sum + row.totalInvested, 0);
-  const currentValue = rows.reduce((sum, row) => sum + (row.currentValue ?? 0), 0);
+  const unpricedFunds = unpricedFundNames(rows);
+  const pricedRows = rows.filter((row) => !isUnpricedHolding(row));
+  const invested = pricedRows.reduce((sum, row) => sum + row.totalInvested, 0);
+  const currentValue = pricedRows.reduce((sum, row) => sum + (row.currentValue ?? 0), 0);
   const profitLoss = currentValue - invested;
   return {
     invested,
     currentValue,
     profitLoss,
     profitLossPercentage: invested > 0 ? (profitLoss / invested) * 100 : 0,
-    xirr: rows.length ? holdingXirrPercent(transactions, currentValue) : null,
+    xirr: pricedRows.length
+      ? holdingXirrPercent(pricedFundTransactions(transactions, unpricedFunds), currentValue, asOf)
+      : null,
+    unpricedFunds,
   };
 }

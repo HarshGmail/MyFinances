@@ -8,8 +8,15 @@ interface ChangePasswordPayload {
   newPassword: string;
 }
 
+interface ChangePasswordResponse {
+  success: boolean;
+  message: string;
+  token?: string;
+  expiresAt?: string;
+}
+
 async function changePassword(data: ChangePasswordPayload) {
-  return apiRequest<{ success: boolean; message: string }>({
+  return apiRequest<ChangePasswordResponse>({
     endpoint: '/auth/change-password',
     method: 'POST',
     body: data,

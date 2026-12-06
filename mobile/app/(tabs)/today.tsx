@@ -17,6 +17,7 @@ import {
 import { Card, EmptyState, Label, LoadingState, Screen } from '@/components/ui';
 import { BreadthBar, ChangeBars } from '@/components/ChangeBars';
 import { changeClass } from '@/lib/theme';
+import { PriceGapNotice } from '@/components/PriceGapNotice';
 
 const ASSET_ROUTES: Record<AssetClass, Href> = {
   stocks: '/assets/stocks',
@@ -104,8 +105,16 @@ function MoverList({ title, holdings }: { title: string; holdings: HoldingMove[]
 
 export default function TodayScreen() {
   const queryClient = useQueryClient();
-  const { moves, total, movers, marketStatus, lastTradeTime, isInitialLoad, isRefreshing } =
-    useTodayMovesData();
+  const {
+    moves,
+    total,
+    movers,
+    marketStatus,
+    lastTradeTime,
+    isInitialLoad,
+    isRefreshing,
+    priceAvailability,
+  } = useTodayMovesData();
 
   if (isInitialLoad) return <LoadingState />;
 
@@ -115,6 +124,7 @@ export default function TodayScreen() {
       refreshing={isRefreshing}
       onRefresh={() => queryClient.invalidateQueries()}
     >
+      <PriceGapNotice availability={priceAvailability} />
       {!moves.length ? (
         <EmptyState message="Add stocks, mutual funds, gold or crypto to see how they move each day." />
       ) : (

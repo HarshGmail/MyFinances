@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 import { configureApi } from '@myfinances/core/api/client';
 import { appStorage } from './storage';
 import { currentToken, queryCacheKey, useSession } from './session';
+import { clearBiometricPin } from '../features/vault/biometricPin';
 
 const DEFAULT_API_BASE_URL = 'https://api.my-finances.site';
 
@@ -16,8 +17,13 @@ export async function clearPersistedQueries(): Promise<void> {
   appStorage.remove(queryCacheKey(useSession.getState().user));
 }
 
+async function forgetBiometricPin(): Promise<void> {
+  await clearBiometricPin().catch(() => undefined);
+}
+
 export async function signOutLocally(): Promise<void> {
   await clearPersistedQueries();
+  await forgetBiometricPin();
   await useSession.getState().signOut();
 }
 

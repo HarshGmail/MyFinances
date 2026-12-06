@@ -3,16 +3,18 @@ import { apiRequest } from '../client';
 import {
   CryptoTransaction,
   CryptoPortfolioResponse,
-  CoinDCXUserBalanceResponse,
   CoinPricesResponse,
   CoinCandle,
   CoinSearchResult,
   CoinTickerChangesResponse,
 } from '../../types';
 
+export const CRYPTO_TRANSACTIONS_QUERY_KEY = ['crypto-transactions'] as const;
+export const CRYPTO_PORTFOLIO_QUERY_KEY = ['crypto-portfolio'] as const;
+
 export function useCryptoTransactionsQuery() {
   return useQuery<CryptoTransaction[]>({
-    queryKey: ['crypto-transactions'],
+    queryKey: CRYPTO_TRANSACTIONS_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/crypto/transactions', method: 'GET' });
       return response.data;
@@ -23,28 +25,13 @@ export function useCryptoTransactionsQuery() {
 
 export function useCryptoPortfolioQuery() {
   return useQuery<CryptoPortfolioResponse>({
-    queryKey: ['crypto-portfolio'],
+    queryKey: CRYPTO_PORTFOLIO_QUERY_KEY,
     queryFn: async () => {
       const response = await apiRequest({ endpoint: '/crypto/portfolio', method: 'GET' });
       return response;
     },
     staleTime: 30 * 1000, // Cache for 30 seconds (frequent price updates)
     refetchInterval: 60 * 1000, // Refetch every minute for live prices
-  });
-}
-
-export function useCryptoUserBalanceQuery() {
-  return useQuery<CoinDCXUserBalanceResponse>({
-    queryKey: ['crypto-user-balances'],
-    queryFn: async () => {
-      const response = await apiRequest({
-        endpoint: '/crypto/getUserCryptoBalance',
-        method: 'GET',
-      });
-      return response;
-    },
-    staleTime: 60 * 1000 * 5, // Cache for 5 minutes
-    refetchInterval: 60 * 1000 * 10, // Refetch every 10 minutes
   });
 }
 

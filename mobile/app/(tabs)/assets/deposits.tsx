@@ -4,6 +4,7 @@ import { useRecurringDepositsQuery } from '@myfinances/core/api/query/recurring-
 import {
   fixedDepositMaturityAmount,
   fixedDepositProgress,
+  recurringDepositInstallmentAmount,
   recurringDepositMaturityAmount,
   recurringDepositProgress,
   summariseFixedDeposits,
@@ -125,8 +126,12 @@ export default function DepositsScreen() {
                   <Text className="text-sm font-semibold text-foreground">
                     {rd.recurringDepositName}
                   </Text>
-                  <Row label="Monthly" value={formatCurrency(rd.monthlyDeposit)} />
+                  <Row
+                    label="Monthly"
+                    value={formatCurrency(recurringDepositInstallmentAmount(rd))}
+                  />
                   <Row label="Rate" value={`${rd.rateOfInterest}%`} />
+                  <Row label="Paid so far" value={formatCurrency(progress.invested)} />
                   <Row label="Value today" value={formatCurrency(progress.currentValue)} />
                   <Row
                     label="At maturity"

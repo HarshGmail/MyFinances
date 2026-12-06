@@ -208,7 +208,7 @@ describe('contributions and history', () => {
     expect(gold?.invested).toBe(7000);
   });
 
-  it('spreads recurring deposit contributions monthly up to the amount invested', () => {
+  it('spreads recurring deposit contributions monthly up to today', () => {
     const rd = {
       _id: 'rd1',
       userId: 'u1',
@@ -220,7 +220,8 @@ describe('contributions and history', () => {
       rateOfInterest: 7,
     } as RecurringDeposit;
     const [built] = buildRecurringDepositHoldings([rd], NOW);
-    expect(built.cashFlows.map((flow) => flow.amount)).toEqual(Array(6).fill(5000));
+    expect(built.cashFlows.map((flow) => flow.amount)).toEqual(Array(7).fill(5000));
+    expect(built.invested).toBe(35000);
   });
 });
 

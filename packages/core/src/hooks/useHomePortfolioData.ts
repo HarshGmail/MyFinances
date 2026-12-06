@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import {
   useMutualFundTransactionsQuery,
-  useSafeGoldRatesQuery,
+  useRecentSafeGoldRatesQuery,
   useGoldTransactionsQuery,
   useCryptoTransactionsQuery,
   useCryptoCoinPricesQuery,
@@ -20,25 +20,71 @@ import {
   calcMFPortfolio,
   calcEPFPortfolio,
   epfContributionFlows,
+  pricedFundTransactions,
+  summariseMfRows,
 } from '../calc/portfolioCalculations';
 import { buildAIInsightPrompt } from '../calc/aiCopy';
-import { goldCashFlow, netGoldInvested, totalGoldGrams } from '../calc/goldCategories';
-import { groupCryptoHoldings, heldCoinSymbols, valueCryptoHoldings } from '../calc/cryptoHoldings';
-import { summariseFixedDeposits, summariseRecurringDeposits } from '../calc/deposits';
+import {
+  goldCashFlow,
+  goldCostBasis,
+  latestGoldRate,
+  totalGoldGrams,
+} from '../calc/goldCategories';
+import {
+  groupCryptoHoldings,
+  heldCoinSymbols,
+  pricedCryptoTransactions,
+  summariseCryptoPositions,
+  valueCryptoHoldings,
+} from '../calc/cryptoHoldings';
+import {
+  recurringDepositInstallments,
+  summariseFixedDeposits,
+  summariseRecurringDeposits,
+} from '../calc/deposits';
+import { buildPriceAvailability, DataFeed, isFeedSettled, isFeedUnavailable } from './dataFeeds';
 
-interface CryptoPortfolioItem {
-  coinName: string;
-  currency: string;
-  balance: number;
-  currentPrice: number;
-  investedAmount: number;
-  currentValue: number;
-  profitLoss: number;
-  profitLossPercentage: number;
+const PERCENT = 100;
+const MONTHS_PER_YEAR = 12;
+const GOLD_HOLDING_LABEL = 'Gold';
+
+interface CashTransaction {
+  type: 'credit' | 'debit';
+  amount: number;
+  date: string | Date;
 }
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-const LATEST_GOLD_RATE_LOOKBACK_DAYS = 7;
+function toXirrFlow(tx: CashTransaction): XirrCashFlow {
+  return { amount: tx.type === 'credit' ? -tx.amount : tx.amount, when: new Date(tx.date) };
+}
+
+function sum(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+function percentOf(profitLoss: number, invested: number): number {
+  return invested > 0 ? (profitLoss / invested) * PERCENT : 0;
+}
+
+function assetSummary(invested: number, currentValue: number) {
+  const profitLoss = currentValue - invested;
+  return {
+    invested,
+    currentValue,
+    profitLoss,
+    profitLossPercentage: percentOf(profitLoss, invested),
+  };
+}
+
+function xirrPercent(cashFlows: XirrCashFlow[], currentValue: number): number | null {
+  const flows =
+    currentValue > 0 ? [...cashFlows, { amount: currentValue, when: new Date() }] : cashFlows;
+  try {
+    return flows.length > 1 ? xirr(flows) * PERCENT : null;
+  } catch {
+    return null;
+  }
+}
 
 export function useHomePortfolioData(userName: string | null | undefined) {
   const capitalGainsQuery = useCapitalGainsQuery();
@@ -72,6 +118,24 @@ export function useHomePortfolioData(userName: string | null | undefined) {
     [stocksPortfolioData?.transactions]
   );
 
+  const unpricedStockNames = useMemo(
+    () =>
+      stockPortfolioData
+        .filter((stock) => stock.numOfShares > 0 && !stock.isDataAvailable)
+        .map((stock) => stock.stockName),
+    [stockPortfolioData]
+  );
+
+  const pricedStocks = useMemo(() => {
+    const unpriced = new Set(unpricedStockNames);
+    return stockPortfolioData.filter((stock) => !unpriced.has(stock.stockName));
+  }, [stockPortfolioData, unpricedStockNames]);
+
+  const stockFlows = useMemo(() => {
+    const unpriced = new Set(unpricedStockNames);
+    return (stockTransactions ?? []).filter((tx) => !unpriced.has(tx.stockName)).map(toXirrFlow);
+  }, [stockTransactions, unpricedStockNames]);
+
   // ===== MUTUAL FUNDS =====
   const schemeNumbers = useMemo(() => {
     if (!mfInfoData) return [];
@@ -97,35 +161,55 @@ export function useHomePortfolioData(userName: string | null | undefined) {
     return calcMFPortfolio(mutualFundsTransactionsData, mfInfoData, navDataMap).fundData;
   }, [mfInfoData, mutualFundsTransactionsData, navDataMap]);
 
+  const mfSummary = useMemo(
+    () => summariseMfRows(mfPortfolioData, mutualFundsTransactionsData ?? []),
+    [mfPortfolioData, mutualFundsTransactionsData]
+  );
+
+  const mfFlows = useMemo(
+    () =>
+      pricedFundTransactions(mutualFundsTransactionsData ?? [], mfSummary.unpricedFunds).map(
+        toXirrFlow
+      ),
+    [mutualFundsTransactionsData, mfSummary.unpricedFunds]
+  );
+
   // ===== GOLD =====
-  const endDate = new Date().toISOString().slice(0, 10);
-  const startDate = new Date(Date.now() - LATEST_GOLD_RATE_LOOKBACK_DAYS * MS_PER_DAY)
-    .toISOString()
-    .slice(0, 10);
-  const goldRatesQuery = useSafeGoldRatesQuery({ startDate, endDate });
+  const goldRatesQuery = useRecentSafeGoldRatesQuery();
   const { data: goldRatesData } = goldRatesQuery;
+  const currentGoldRate = useMemo(() => latestGoldRate(goldRatesData?.data), [goldRatesData]);
 
   const goldPortfolioData = useMemo(() => {
     if (!goldTransactions) return [];
     const totalGold = totalGoldGrams(goldTransactions);
-    const totalInvested = netGoldInvested(goldTransactions);
-    let currentGoldRate = 0;
-    if (goldRatesData?.data?.length) {
-      currentGoldRate = parseFloat(goldRatesData.data[goldRatesData.data.length - 1].rate);
-    }
-    const currentValue = totalGold * currentGoldRate;
-    const profitLoss = currentValue - totalInvested;
+    const totalInvested = goldCostBasis(goldTransactions);
+    const isPriceAvailable = currentGoldRate !== null || totalGold <= 0;
+    const currentValue = totalGold * (currentGoldRate ?? 0);
+    const profitLoss = isPriceAvailable ? currentValue - totalInvested : 0;
     return [
       {
         totalGold,
         totalInvested,
         currentValue,
         profitLoss,
-        profitLossPercentage: totalInvested > 0 ? (profitLoss / totalInvested) * 100 : 0,
-        currentGoldRate,
+        profitLossPercentage: percentOf(profitLoss, totalInvested),
+        currentGoldRate: currentGoldRate ?? 0,
+        isPriceAvailable,
       },
     ];
-  }, [goldTransactions, goldRatesData]);
+  }, [goldTransactions, currentGoldRate]);
+
+  const isGoldPriced = goldPortfolioData[0]?.isPriceAvailable ?? true;
+
+  const goldFlows = useMemo<XirrCashFlow[]>(
+    () =>
+      isGoldPriced
+        ? (goldTransactions ?? [])
+            .map((tx) => ({ amount: goldCashFlow(tx), when: new Date(tx.date) }))
+            .filter((flow) => flow.amount !== 0)
+        : [],
+    [goldTransactions, isGoldPriced]
+  );
 
   // ===== CRYPTO =====
   const cryptoInvestedMap = useMemo(
@@ -138,9 +222,22 @@ export function useHomePortfolioData(userName: string | null | undefined) {
   const coinPricesQuery = useCryptoCoinPricesQuery(validCoins);
   const { data: coinPrices } = coinPricesQuery;
 
-  const cryptoPortfolioData = useMemo<CryptoPortfolioItem[]>(
-    () => (coinPrices?.data ? valueCryptoHoldings(cryptoInvestedMap, coinPrices.data) : []),
+  const cryptoPortfolioData = useMemo(
+    () => valueCryptoHoldings(cryptoInvestedMap, coinPrices?.data ?? {}),
     [coinPrices, cryptoInvestedMap]
+  );
+
+  const cryptoSummary = useMemo(
+    () => summariseCryptoPositions(cryptoPortfolioData, cryptoTransactions ?? []),
+    [cryptoPortfolioData, cryptoTransactions]
+  );
+
+  const cryptoFlows = useMemo(
+    () =>
+      pricedCryptoTransactions(cryptoTransactions ?? [], cryptoSummary.unpricedSymbols).map(
+        toXirrFlow
+      ),
+    [cryptoTransactions, cryptoSummary.unpricedSymbols]
   );
 
   // ===== EPF =====
@@ -152,13 +249,13 @@ export function useHomePortfolioData(userName: string | null | undefined) {
       profitLoss: 0,
       profitLossPercentage: 0,
       monthlyContribution,
-      annualContribution: monthlyContribution * 12,
+      annualContribution: monthlyContribution * MONTHS_PER_YEAR,
     };
     if (!epfTimelineData) return base;
     return {
       ...calcEPFPortfolio(epfTimelineData),
       monthlyContribution,
-      annualContribution: monthlyContribution * 12,
+      annualContribution: monthlyContribution * MONTHS_PER_YEAR,
     };
   }, [epfTimelineData, epfData]);
 
@@ -170,165 +267,91 @@ export function useHomePortfolioData(userName: string | null | undefined) {
 
   // ===== PORTFOLIO SUMMARY =====
   const portfolioSummary = useMemo(() => {
-    const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0);
-    const pct = (pnl: number, inv: number) => (inv > 0 ? (pnl / inv) * 100 : 0);
-
-    const stocksInvested = sum(stockPortfolioData.map((s) => s.investedAmount));
-    const stocksValue = sum(stockPortfolioData.map((s) => s.currentValuation));
-    const mfInvested = sum(mfPortfolioData.map((f) => f.totalInvested));
-    const mfValue = sum(mfPortfolioData.map((f) => f.currentValue ?? 0));
-    const goldInvested = sum(goldPortfolioData.map((g) => g.totalInvested));
-    const goldValue = sum(goldPortfolioData.map((g) => g.currentValue));
-    const cryptoInvested = sum(cryptoPortfolioData.map((c) => c.investedAmount));
-    const cryptoValue = sum(cryptoPortfolioData.map((c) => c.currentValue));
-
-    const totalInvested =
-      stocksInvested +
-      mfInvested +
-      goldInvested +
-      cryptoInvested +
-      epfPortfolioData.invested +
-      fdPortfolioData.invested +
-      rdPortfolioData.invested;
-    const totalCurrentValue =
-      stocksValue +
-      mfValue +
-      goldValue +
-      cryptoValue +
-      epfPortfolioData.currentValue +
-      fdPortfolioData.currentValue +
-      rdPortfolioData.currentValue;
-    const totalProfitLoss = totalCurrentValue - totalInvested;
+    const stocks = assetSummary(
+      sum(pricedStocks.map((s) => s.investedAmount)),
+      sum(pricedStocks.map((s) => s.currentValuation))
+    );
+    const mutualFunds = assetSummary(mfSummary.invested, mfSummary.currentValue);
+    const gold = isGoldPriced
+      ? assetSummary(
+          sum(goldPortfolioData.map((g) => g.totalInvested)),
+          sum(goldPortfolioData.map((g) => g.currentValue))
+        )
+      : assetSummary(0, 0);
+    const crypto = assetSummary(cryptoSummary.invested, cryptoSummary.currentValue);
+    const classes = [
+      stocks,
+      mutualFunds,
+      gold,
+      crypto,
+      epfPortfolioData,
+      fdPortfolioData,
+      rdPortfolioData,
+    ];
+    const total = assetSummary(
+      sum(classes.map((asset) => asset.invested)),
+      sum(classes.map((asset) => asset.currentValue))
+    );
 
     return {
-      stocks: {
-        invested: stocksInvested,
-        currentValue: stocksValue,
-        profitLoss: stocksValue - stocksInvested,
-        profitLossPercentage: pct(stocksValue - stocksInvested, stocksInvested),
-      },
-      mutualFunds: {
-        invested: mfInvested,
-        currentValue: mfValue,
-        profitLoss: mfValue - mfInvested,
-        profitLossPercentage: pct(mfValue - mfInvested, mfInvested),
-      },
-      gold: {
-        invested: goldInvested,
-        currentValue: goldValue,
-        profitLoss: goldValue - goldInvested,
-        profitLossPercentage: pct(goldValue - goldInvested, goldInvested),
-      },
-      crypto: {
-        invested: cryptoInvested,
-        currentValue: cryptoValue,
-        profitLoss: cryptoValue - cryptoInvested,
-        profitLossPercentage: pct(cryptoValue - cryptoInvested, cryptoInvested),
-      },
+      stocks,
+      mutualFunds,
+      gold,
+      crypto,
       epf: epfPortfolioData,
       fd: fdPortfolioData,
       rd: rdPortfolioData,
-      total: {
-        invested: totalInvested,
-        currentValue: totalCurrentValue,
-        profitLoss: totalProfitLoss,
-        profitLossPercentage: pct(totalProfitLoss, totalInvested),
-      },
+      total,
     };
   }, [
-    stockPortfolioData,
-    mfPortfolioData,
+    pricedStocks,
+    mfSummary,
     goldPortfolioData,
-    cryptoPortfolioData,
+    isGoldPriced,
+    cryptoSummary,
     epfPortfolioData,
     fdPortfolioData,
     rdPortfolioData,
   ]);
 
   // ===== XIRR =====
-  const calcXirr = (cashFlows: XirrCashFlow[]) => {
-    try {
-      return cashFlows.length > 1 ? xirr(cashFlows) * 100 : null;
-    } catch {
-      return null;
-    }
-  };
+  const stockXirr = useMemo(
+    () =>
+      stockFlows.length ? xirrPercent(stockFlows, portfolioSummary.stocks.currentValue) : null,
+    [stockFlows, portfolioSummary.stocks.currentValue]
+  );
 
-  const stockXirr = useMemo(() => {
-    if (!stockTransactions || !stockPortfolioData.length) return null;
-    const flows: XirrCashFlow[] = stockTransactions.map((tx) => ({
-      amount: tx.type === 'credit' ? -tx.amount : tx.amount,
-      when: new Date(tx.date),
-    }));
-    const value = portfolioSummary.stocks.currentValue;
-    if (value > 0) flows.push({ amount: value, when: new Date() });
-    return calcXirr(flows);
-  }, [stockTransactions, stockPortfolioData, portfolioSummary.stocks.currentValue]);
+  const mfXirr = mfSummary.xirr;
 
-  const mfXirr = useMemo(() => {
-    if (!mutualFundsTransactionsData || !mfPortfolioData.length) return null;
-    const flows: XirrCashFlow[] = mutualFundsTransactionsData.map((tx) => ({
-      amount: tx.type === 'credit' ? -tx.amount : tx.amount,
-      when: new Date(tx.date),
-    }));
-    const value = portfolioSummary.mutualFunds.currentValue;
-    if (value > 0) flows.push({ amount: value, when: new Date() });
-    return calcXirr(flows);
-  }, [mutualFundsTransactionsData, mfPortfolioData, portfolioSummary.mutualFunds.currentValue]);
+  const goldXirr = useMemo(
+    () => (goldFlows.length ? xirrPercent(goldFlows, portfolioSummary.gold.currentValue) : null),
+    [goldFlows, portfolioSummary.gold.currentValue]
+  );
 
-  const goldXirr = useMemo(() => {
-    if (!goldTransactions || !goldPortfolioData.length) return null;
-    const flows: XirrCashFlow[] = goldTransactions
-      .map((tx) => ({ amount: goldCashFlow(tx), when: new Date(tx.date) }))
-      .filter((flow) => flow.amount !== 0);
-    const value = portfolioSummary.gold.currentValue;
-    if (value > 0) flows.push({ amount: value, when: new Date() });
-    return calcXirr(flows);
-  }, [goldTransactions, goldPortfolioData, portfolioSummary.gold.currentValue]);
-
-  const cryptoXirr = useMemo(() => {
-    if (!cryptoTransactions || !cryptoPortfolioData.length) return null;
-    const flows: XirrCashFlow[] = cryptoTransactions.map((tx) => ({
-      amount: tx.type === 'credit' ? -tx.amount : tx.amount,
-      when: new Date(tx.date),
-    }));
-    const value = portfolioSummary.crypto.currentValue;
-    if (value > 0) flows.push({ amount: value, when: new Date() });
-    return calcXirr(flows);
-  }, [cryptoTransactions, cryptoPortfolioData, portfolioSummary.crypto.currentValue]);
+  const cryptoXirr = cryptoSummary.xirr;
 
   const overallXirr = useMemo(() => {
-    const flows: XirrCashFlow[] = [];
-    stockTransactions?.forEach((tx) =>
-      flows.push({ amount: tx.type === 'credit' ? -tx.amount : tx.amount, when: new Date(tx.date) })
-    );
-    mutualFundsTransactionsData?.forEach((tx) =>
-      flows.push({ amount: tx.type === 'credit' ? -tx.amount : tx.amount, when: new Date(tx.date) })
-    );
-    goldTransactions?.forEach((tx) => {
-      const amount = goldCashFlow(tx);
-      if (amount !== 0) flows.push({ amount, when: new Date(tx.date) });
-    });
-    cryptoTransactions?.forEach((tx) =>
-      flows.push({ amount: tx.type === 'credit' ? -tx.amount : tx.amount, when: new Date(tx.date) })
-    );
-    epfContributionFlows(epfData ?? []).forEach(({ amount, when }) =>
-      flows.push({ amount: -amount, when })
-    );
+    const flows: XirrCashFlow[] = [...stockFlows, ...mfFlows, ...goldFlows, ...cryptoFlows];
+    if (epfTimelineData) {
+      epfContributionFlows(epfData ?? []).forEach(({ amount, when }) =>
+        flows.push({ amount: -amount, when })
+      );
+    }
     fdData?.forEach((fd) =>
       flows.push({ amount: -fd.amountInvested, when: new Date(fd.dateOfCreation) })
     );
     rdData?.forEach((rd) =>
-      flows.push({ amount: -rd.amountInvested, when: new Date(rd.dateOfCreation) })
+      recurringDepositInstallments(rd).forEach((installment) =>
+        flows.push({ amount: -installment.amount, when: installment.date })
+      )
     );
-    if (portfolioSummary.total.currentValue > 0)
-      flows.push({ amount: portfolioSummary.total.currentValue, when: new Date() });
-    return calcXirr(flows);
+    return xirrPercent(flows, portfolioSummary.total.currentValue);
   }, [
-    stockTransactions,
-    mutualFundsTransactionsData,
-    goldTransactions,
-    cryptoTransactions,
+    stockFlows,
+    mfFlows,
+    goldFlows,
+    cryptoFlows,
+    epfTimelineData,
     epfData,
     fdData,
     rdData,
@@ -481,16 +504,18 @@ export function useHomePortfolioData(userName: string | null | undefined) {
         crypto: {
           ...portfolioSummary.crypto,
           xirr: cryptoXirr,
-          coins: cryptoPortfolioData.map((c) => ({
-            name: c.coinName,
-            symbol: c.currency,
-            units: c.balance,
-            invested: c.investedAmount,
-            currentPrice: c.currentPrice,
-            currentValue: c.currentValue,
-            pnl: c.profitLoss,
-            pnlPct: c.profitLossPercentage,
-          })),
+          coins: cryptoPortfolioData
+            .filter((c) => c.isPriceAvailable)
+            .map((c) => ({
+              name: c.coinName,
+              symbol: c.currency,
+              units: c.balance,
+              invested: c.investedAmount,
+              currentPrice: c.currentPrice,
+              currentValue: c.currentValue,
+              pnl: c.profitLoss,
+              pnlPct: c.profitLossPercentage,
+            })),
         },
         epf: {
           invested: portfolioSummary.epf.invested,
@@ -567,23 +592,51 @@ export function useHomePortfolioData(userName: string | null | undefined) {
     rdQuery,
   ];
 
-  const coreDataArrived = [
-    stocksPortfolioQuery,
-    mfTransactionsQuery,
-    mfInfoQuery,
-    goldTransactionsQuery,
-    cryptoTransactionsQuery,
-    epfQuery,
-    epfTimelineQuery,
-    fdQuery,
-    rdQuery,
-  ].every((query) => query.data !== undefined);
+  const navFeed: DataFeed = {
+    label: 'Mutual fund NAVs',
+    query: navHistoryQuery,
+    needed: schemeNumbers.length > 0,
+  };
+  const goldRateFeed: DataFeed = {
+    label: 'Gold rate',
+    query: goldRatesQuery,
+    needed: !!goldTransactions?.length,
+  };
+  const coinPriceFeed: DataFeed = {
+    label: 'Crypto prices',
+    query: coinPricesQuery,
+    needed: validCoins.length > 0,
+  };
+  const dataFeeds: DataFeed[] = [
+    { label: 'Stocks', query: stocksPortfolioQuery },
+    { label: 'Mutual funds', query: mfTransactionsQuery },
+    { label: 'Mutual fund list', query: mfInfoQuery },
+    navFeed,
+    { label: 'Gold', query: goldTransactionsQuery },
+    goldRateFeed,
+    { label: 'Crypto', query: cryptoTransactionsQuery },
+    coinPriceFeed,
+    { label: 'EPF', query: epfQuery },
+    { label: 'EPF balance', query: epfTimelineQuery },
+    { label: 'Fixed deposits', query: fdQuery },
+    { label: 'Recurring deposits', query: rdQuery },
+  ];
 
-  const navPricesReady = schemeNumbers.length === 0 || navHistoryBatch !== undefined;
-  const goldRatesReady = !goldTransactions?.length || goldRatesData !== undefined;
-  const coinPricesReady = validCoins.length === 0 || coinPrices !== undefined;
+  const unpricedHoldings = [
+    ...unpricedStockNames,
+    ...(isFeedUnavailable(navFeed) ? [] : mfSummary.unpricedFunds),
+    ...(isGoldPriced || isFeedUnavailable(goldRateFeed) ? [] : [GOLD_HOLDING_LABEL]),
+    ...(isFeedUnavailable(coinPriceFeed) ? [] : cryptoSummary.unpricedSymbols),
+  ];
+  const pricesToRetry = [
+    ...(unpricedStockNames.length ? [stocksPortfolioQuery] : []),
+    ...(mfSummary.unpricedFunds.length ? [navHistoryQuery] : []),
+    ...(isGoldPriced ? [] : [goldRatesQuery]),
+    ...(cryptoSummary.unpricedSymbols.length ? [coinPricesQuery] : []),
+  ];
+  const priceAvailability = buildPriceAvailability(dataFeeds, unpricedHoldings, pricesToRetry);
 
-  const isInitialLoad = !coreDataArrived || !navPricesReady || !goldRatesReady || !coinPricesReady;
+  const isInitialLoad = !dataFeeds.every(isFeedSettled);
 
   const isRefreshing = dashboardQueries.some((query) => query.isFetching);
 
@@ -622,5 +675,6 @@ export function useHomePortfolioData(userName: string | null | undefined) {
     isRefreshing,
     lastUpdatedAt,
     aiPrompt,
+    priceAvailability,
   };
 }

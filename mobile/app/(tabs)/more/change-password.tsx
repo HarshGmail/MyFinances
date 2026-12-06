@@ -7,6 +7,7 @@ import { useChangePasswordMutation } from '@myfinances/core/api/mutations/auth';
 import { changePasswordSchema, ChangePasswordValues } from '@myfinances/core/schemas/auth';
 import { TextField } from '@/components/form';
 import { FormScreen, errorMessage } from '@/components/FormScreen';
+import { useSession } from '@/lib/session';
 
 export default function ChangePasswordScreen() {
   const [serverError, setServerError] = useState<string | null>(null);
@@ -23,10 +24,11 @@ export default function ChangePasswordScreen() {
   const submit = handleSubmit(async (values) => {
     setServerError(null);
     try {
-      await mutation.mutateAsync({
+      const result = await mutation.mutateAsync({
         currentPassword: values.currentPassword,
         newPassword: values.newPassword,
       });
+      if (result.token) await useSession.getState().replaceToken(result.token);
       Alert.alert('Password changed', 'Your password has been updated successfully.');
       router.back();
     } catch (error) {

@@ -2,10 +2,11 @@ import '@/lib/installCryptoRandom';
 import '../global.css';
 import '@/lib/configureMobileApi';
 import { useEffect, useState } from 'react';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { QUERY_CACHE_MAX_AGE_MS, shouldPersistQuery } from '@myfinances/core/api/persistence';
@@ -27,6 +28,17 @@ const navigationTheme = {
     primary: colors.foreground,
   },
 };
+
+function syncQueryFocusWithAppState(status: AppStateStatus) {
+  if (Platform.OS !== 'web') focusManager.setFocused(status === 'active');
+}
+
+function useRefetchOnForeground() {
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', syncQueryFocusWithAppState);
+    return () => subscription.remove();
+  }, []);
+}
 
 function QueryProvider({ cacheKey, children }: { cacheKey: string; children: React.ReactNode }) {
   const [{ queryClient, persister }] = useState(() => ({
@@ -56,6 +68,7 @@ export default function RootLayout() {
   const restore = useSession((state) => state.restore);
   useTokenRefresh();
   usePushRegistration();
+  useRefetchOnForeground();
 
   useEffect(() => {
     restore().finally(() => SplashScreen.hideAsync());
