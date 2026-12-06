@@ -1,6 +1,4 @@
 import axios from 'axios';
-import crypto from 'crypto';
-import config from '../config';
 import logger from '../utils/logger';
 
 interface CoinDCXTicker {
@@ -29,29 +27,10 @@ interface CoinCandle {
   time: number;
 }
 
-interface CoinDCXBalance {
-  currency: string;
-  balance: string;
-  available: string;
-  locked: string;
-}
-
-interface CoinDCXUserData {
-  balances: CoinDCXBalance[];
-  timestamp: number;
-}
-
 const MAX_CANDLES_PER_REQUEST = 1000;
 
 class CoinDCXService {
   private baseUrl = 'https://api.coindcx.com';
-  private apiKey: string;
-  private secretKey: string;
-
-  constructor() {
-    this.apiKey = config.COINDCX_API_KEY || '';
-    this.secretKey = config.COINDCX_SECRET_KEY || '';
-  }
 
   // Get all ticker data (public endpoint)
   async getTickers(): Promise<CoinDCXTicker[]> {
@@ -136,58 +115,6 @@ class CoinDCXService {
         Number.isFinite(price) && Number.isFinite(changePct24h) ? { price, changePct24h } : null;
     }
     return changes;
-  }
-
-  // Get user balances from CoinDCX (authenticated endpoint)
-  async getUserBalances(): Promise<CoinDCXUserData | null> {
-    try {
-      const timeStamp = Math.floor(Date.now());
-
-      if (!this.apiKey || !this.secretKey) {
-        logger.error('CoinDCX API credentials not configured');
-        return null;
-      }
-
-      const body = {
-        timestamp: timeStamp,
-      };
-
-      const payload = Buffer.from(JSON.stringify(body)).toString();
-      const signature = crypto.createHmac('sha256', this.secretKey).update(payload).digest('hex');
-
-      const options = {
-        url: this.baseUrl + '/exchange/v1/users/balances',
-        headers: {
-          'X-AUTH-APIKEY': this.apiKey,
-          'X-AUTH-SIGNATURE': signature,
-          'Content-Type': 'application/json',
-        },
-        json: true,
-        body: body,
-      };
-
-      logger.info('Making authenticated request to CoinDCX...');
-      const response = await axios.post(options.url, options.body, {
-        headers: options.headers,
-        timeout: 10000,
-      });
-
-      logger.info({ data: response.data }, 'CoinDCX user balances response');
-      return response.data;
-    } catch (error) {
-      logger.error({ err: error }, 'Error fetching CoinDCX user balances');
-      if (axios.isAxiosError(error)) {
-        logger.error(
-          {
-            status: error.response?.status,
-            statusText: error.response?.statusText,
-            data: error.response?.data,
-          },
-          'Axios error details'
-        );
-      }
-      return null;
-    }
   }
 
   // Fetch public coin candles from CoinDCX

@@ -10,9 +10,15 @@ import {
   saveSubscription,
 } from '../services/pushService';
 import logger from '../utils/logger';
+import { isPublicHttpsUrl } from '../utils/publicUrl';
+
+const pushEndpointSchema = z
+  .string()
+  .url()
+  .refine(isPublicHttpsUrl, { message: 'Push endpoint must be a public https URL' });
 
 const subscriptionSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: pushEndpointSchema,
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),

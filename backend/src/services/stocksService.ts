@@ -99,13 +99,15 @@ export class StocksService {
     }
 
     const yfSymbol = symbol.endsWith('.NS') ? symbol : `${symbol}.NS`;
+    const encodedSymbol = encodeURIComponent(yfSymbol);
+    const encodedInterval = encodeURIComponent(interval);
 
     const endpoints = [
       // `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${yfSymbol}?formatted=true&modules=incomeStatementHistory%2CcashflowStatementHistory%2CbalanceSheetHistory%2CincomeStatementHistoryQuarterly%2CcashflowStatementHistoryQuarterly%2CbalanceSheetHistoryQuarterly&enablePrivateCompany=true&overnightPrice=true&lang=en-US&region=US&crumb=2mSQjIzO7Qe`,
       // `https://query1.finance.yahoo.com/v7/finance/quote?fields=fiftyTwoWeekHigh%2CfiftyTwoWeekLow%2CfromCurrency%2CfromExchange%2CheadSymbolAsString%2ClogoUrl%2ClongName%2CmarketCap%2CmessageBoardId%2CoptionsType%2CovernightMarketTime%2CovernightMarketPrice%2CovernightMarketChange%2CovernightMarketChangePercent%2CregularMarketTime%2CregularMarketChange%2CregularMarketChangePercent%2CregularMarketOpen%2CregularMarketPrice%2CregularMarketSource%2CregularMarketVolume%2CpostMarketTime%2CpostMarketPrice%2CpostMarketChange%2CpostMarketChangePercent%2CpreMarketTime%2CpreMarketPrice%2CpreMarketChange%2CpreMarketChangePercent%2CshortName%2CtoCurrency%2CtoExchange%2CunderlyingExchangeSymbol%2CunderlyingSymbol%2CstockStory%2CquartrId&formatted=true&imgHeights=50&imgLabels=logoUrl&imgWidths=50&symbols=${yfSymbol}&enablePrivateCompany=true&overnightPrice=true&topPickThisMonth=true&lang=en-US&region=US&crumb=2mSQjIzO7Qe`,
       // `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${yfSymbol}?formatted=true&modules=upgradeDowngradeHistory%2CearningsHistory%2CearningsTrend%2CindustryTrend%2CindexTrend%2CsectorTrend&enablePrivateCompany=true&overnightPrice=true&lang=en-US&region=US&crumb=2mSQjIzO7Qe`,
-      `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${yfSymbol}?merge=false&padTimeSeries=true&period1=${startTime}&period2=${now}&type=${defaultStockInfoOptions.join('%2C')}&lang=en-US&region=US`,
-      `https://query2.finance.yahoo.com/v8/finance/chart/${yfSymbol}?period1=${startTime}&period2=${now}&interval=${interval}&includePrePost=true&events=div%7Csplit%7Cearn&lang=en-US&region=US&source=cosaic`,
+      `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodedSymbol}?merge=false&padTimeSeries=true&period1=${startTime}&period2=${now}&type=${defaultStockInfoOptions.join('%2C')}&lang=en-US&region=US`,
+      `https://query2.finance.yahoo.com/v8/finance/chart/${encodedSymbol}?period1=${startTime}&period2=${now}&interval=${encodedInterval}&includePrePost=true&events=div%7Csplit%7Cearn&lang=en-US&region=US&source=cosaic`,
     ];
     const [trends, rawChartData] = await Promise.all(
       endpoints.map((url) =>

@@ -139,24 +139,6 @@ export async function deleteAllUserCryptoTransactions(req: Request, res: Respons
   }
 }
 
-export async function fetchUserBalance(req: Request, res: Response) {
-  try {
-    const userData = await coindcxService.getUserBalances();
-    res.status(200).json({
-      success: true,
-      message: 'User balances fetched',
-      data: userData,
-    });
-  } catch (err: unknown) {
-    const error = err as Error;
-    logger.error({ err: error }, 'Error while fetching user balance from coin dcx');
-    res.status(500).json({
-      success: false,
-      message: 'Error fetching user balances',
-    });
-  }
-}
-
 export async function fetchMultipleCoinBalances(req: Request, res: Response) {
   try {
     const coinData = await coindcxService.getCurrentPrices(req.body);
