@@ -19,19 +19,33 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { holdingXirrPercent } from '@myfinances/core/calc/holdingXirr';
-import { buildMfFundRows, latestNavMap } from '@myfinances/core/calc/portfolioCalculations';
+import {
+  buildMfFundRows,
+  latestNavMap,
+  summariseMfRows,
+} from '@myfinances/core/calc/portfolioCalculations';
 import { SummaryStatCard } from '@/components/custom/SummaryStatCard';
 import { MobileDataCard, MobileDataMetric } from '@/components/custom/MobileDataCard';
 import dynamic from 'next/dynamic';
-import Highcharts from 'highcharts/highstock';
-import { useAppStore } from '@/store/useAppStore';
 import { formatCurrency } from '@myfinances/core/calc/numbers';
 import { getProfitLossColor } from '@myfinances/core/calc/text';
 import { buildMfDailySummary } from '@myfinances/core/calc/mfDailyMoves';
+import { buildMfValueSeries, SeriesPoint } from '@myfinances/core/calc/mfValueSeries';
 import MfTodaySection from './MfTodaySection';
+import type { MfLineSeries } from './MfValuationChart';
+import { computeUnrealizedGains } from '@myfinances/core/calc/unrealizedGains';
 
-const HighchartsReact = dynamic(() => import('highcharts-react-official'), { ssr: false });
+const MfValuationChart = dynamic(() => import('./MfValuationChart'), {
+  ssr: false,
+  loading: () => <Skeleton className="w-full h-[400px]" />,
+});
+
+const VALUATION_COLOR = '#3b82f6';
+const INVESTED_COLOR = '#fbbf24';
+
+function lineSeries(name: string, data: SeriesPoint[], color: string): MfLineSeries {
+  return { name, data, type: 'line', color, dashStyle: 'Solid', marker: { enabled: false } };
+}
 
 export default function MutualFundsDashboardPage() {
   const { data: mfInfoData, isLoading: mfInfoLoading } = useMutualFundInfoFetchQuery();
@@ -59,65 +73,30 @@ export default function MutualFundsDashboardPage() {
     return buildMfFundRows(mutualFundsTransactionsData, mfInfoData, navDataMap);
   }, [mfInfoData, mutualFundsTransactionsData, navDataMap]);
 
-  const mfUnrealized = useMemo(() => {
-    const lots = cgData?.byAsset?.mutualFunds?.currentLots ?? [];
-    let stcg = 0,
-      ltcg = 0;
-    for (const lot of lots) {
-      const info = mfInfoData?.find((i) => i.fundName === lot.fundName);
-      const schemeNumber = info?.schemeNumber;
-      const navInfo = schemeNumber ? navDataMap[schemeNumber] : null;
-      if (!navInfo) continue;
-      const costPerUnit = Number(lot.costPerUnit);
-      const units = Number(lot.units);
-      if (!Number.isFinite(costPerUnit) || !Number.isFinite(units)) continue;
-      const gain = (navInfo.nav - costPerUnit) * units;
-      if (lot.holdingDays > 365) ltcg += gain;
-      else stcg += gain;
-    }
-    return {
-      stcg,
-      ltcg,
-      flat30: 0,
-      stcgTax: Math.max(0, stcg) * 0.2,
-      ltcgTax: Math.max(0, ltcg) * 0.125,
-      flatTax: 0,
-    };
-  }, [cgData, mfInfoData, navDataMap]);
-
-  // Per-fund unrealized STCG/LTCG split (what if sold today)
-  const mfUnrealizedByFund = useMemo(() => {
-    const map: Record<string, { stcg: number; ltcg: number }> = {};
-    const currentLots = cgData?.byAsset?.mutualFunds?.currentLots ?? [];
-    for (const lot of currentLots) {
-      const name = lot.fundName ?? '';
-      const info = mfInfoData?.find((i) => i.fundName === name);
-      const schemeNumber = info?.schemeNumber;
-      const navInfo = schemeNumber ? navDataMap[schemeNumber] : null;
-      if (!navInfo) continue;
-      const costPerUnit = Number(lot.costPerUnit);
-      const units = Number(lot.units);
-      if (!Number.isFinite(costPerUnit) || !Number.isFinite(units)) continue;
-      const gain = (navInfo.nav - costPerUnit) * units;
-      if (!map[name]) map[name] = { stcg: 0, ltcg: 0 };
-      if (lot.holdingDays > 365) map[name].ltcg += gain;
-      else map[name].stcg += gain;
-    }
-    return map;
+  const { totals: mfUnrealized, byKey: mfUnrealizedByFund } = useMemo(() => {
+    const schemeByFund = new Map<string, number>();
+    mfInfoData?.forEach(({ fundName, schemeNumber }) => {
+      if (fundName && !schemeByFund.has(fundName)) schemeByFund.set(fundName, schemeNumber);
+    });
+    const navByFund = new Map<string, number>();
+    schemeByFund.forEach((schemeNumber, fundName) => {
+      const navInfo = navDataMap[schemeNumber];
+      if (navInfo) navByFund.set(fundName, navInfo.nav);
+    });
+    const lots = (cgData?.byAsset?.mutualFunds?.currentLots ?? []).map((lot) => ({
+      ...lot,
+      key: lot.fundName ?? '',
+    }));
+    return computeUnrealizedGains(lots, navByFund, 'mutualFunds');
   }, [cgData, mfInfoData, navDataMap]);
 
   // Summary calculations for cards
   const summary = useMemo(() => {
-    const totalInvested = tableData.reduce((sum, row) => sum + row.totalInvested, 0);
-    const totalCurrentValue = tableData.reduce((sum, row) => sum + (row.currentValue ?? 0), 0);
-    const xirrValue =
-      mutualFundsTransactionsData && tableData.length > 0
-        ? holdingXirrPercent(mutualFundsTransactionsData, totalCurrentValue)
-        : null;
+    const rowsSummary = summariseMfRows(tableData, mutualFundsTransactionsData ?? []);
     return {
-      totalInvested,
-      totalCurrentValue,
-      xirrValue,
+      totalInvested: rowsSummary.invested,
+      totalCurrentValue: rowsSummary.currentValue,
+      xirrValue: mutualFundsTransactionsData ? rowsSummary.xirr : null,
     };
   }, [tableData, mutualFundsTransactionsData]);
   const dailySummary = useMemo(() => {
@@ -138,149 +117,24 @@ export default function MutualFundsDashboardPage() {
 
   const [selectedFund, setSelectedFund] = useUrlState<string>('fund', 'All');
 
-  // Build combined portfolio and per-fund chart data in one pass
   const chartData = useMemo(() => {
-    const empty = { combined: [], byFund: {} as Record<string, unknown[]> };
-    if (!mfInfoData || !mutualFundsTransactionsData || !navHistoryBatch) return empty;
-
-    const cumulativeMap: Record<number, number> = {};
-    const byFund: Record<string, unknown[]> = {};
-
-    mfInfoData.forEach((info) => {
-      const fundName = info.fundName;
-      const navData = navHistoryBatch?.[info.schemeNumber];
-      if (!navData?.data) return;
-
-      const txs = mutualFundsTransactionsData
-        .filter((tx) => tx.fundName === fundName)
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      if (!txs.length) return;
-
-      // Build date → cumulative units
-      const dateToUnits: Record<string, number> = {};
-      let cumulativeUnits = 0;
-      let txIdx = 0;
-      const allDates: string[] = [];
-      for (let d = new Date(txs[0].date); d <= new Date(); d.setDate(d.getDate() + 1)) {
-        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        while (
-          txIdx < txs.length &&
-          new Date(txs[txIdx].date).toDateString() === d.toDateString()
-        ) {
-          cumulativeUnits += txs[txIdx].numOfUnits;
-          txIdx++;
-        }
-        dateToUnits[dateStr] = cumulativeUnits;
-        allDates.push(dateStr);
-      }
-
-      // NAV map (dd-mm-yyyy → number)
-      const navMap: Record<string, number> = {};
-      navData.data.forEach((p: { date: string; nav: string }) => {
-        const [dd, mm, yyyy] = p.date.split('-');
-        navMap[`${yyyy}-${mm}-${dd}`] = parseFloat(p.nav);
-      });
-
-      // Build per-fund valuation series
-      let lastKnownNav: number | null = null;
-      const valuationData: [number, number][] = [];
-      for (const dateStr of allDates) {
-        if (navMap[dateStr] !== undefined) lastKnownNav = navMap[dateStr];
-        if (lastKnownNav !== null && dateToUnits[dateStr] > 0) {
-          const ts = new Date(dateStr + 'T00:00:00').getTime();
-          const val = Number((dateToUnits[dateStr] * lastKnownNav).toFixed(2));
-          valuationData.push([ts, val]);
-          cumulativeMap[ts] = (cumulativeMap[ts] || 0) + val;
-        }
-      }
-
-      // Build per-fund invested series
-      const investedByDate: Record<string, number> = {};
-      txs.forEach((tx) => {
-        if (tx.type !== 'credit') return;
-        const d = new Date(tx.date);
-        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        investedByDate[dateStr] = (investedByDate[dateStr] || 0) + tx.amount;
-      });
-      const investedTimestamps = new Map<number, number>();
-      let runningInvested = 0;
-      Object.keys(investedByDate)
-        .sort()
-        .forEach((dateStr) => {
-          runningInvested += investedByDate[dateStr];
-          investedTimestamps.set(new Date(dateStr + 'T00:00:00').getTime(), runningInvested);
-        });
-      let lastInvested = 0;
-      const investedData: [number, number][] = valuationData.map(([ts]) => {
-        if (investedTimestamps.has(ts)) lastInvested = investedTimestamps.get(ts)!;
-        return [ts, lastInvested];
-      });
-
-      byFund[fundName!] = [
-        {
-          name: fundName,
-          data: valuationData,
-          type: 'line',
-          color: '#3b82f6',
-          dashStyle: 'Solid',
-          marker: { enabled: false },
-        },
-        {
-          name: 'Cumulative Invested',
-          data: investedData,
-          type: 'line',
-          color: '#fbbf24',
-          dashStyle: 'Solid',
-          marker: { enabled: false },
-        },
-      ];
-    });
-
-    // Build combined series
-    const cumulativeSeriesData = Object.entries(cumulativeMap)
-      .map(([ts, v]) => [Number(ts), v as number] as [number, number])
-      .sort((a, b) => a[0] - b[0]);
-
-    const allInvestedByDate: Record<string, number> = {};
-    mutualFundsTransactionsData.forEach((tx) => {
-      if (tx.type !== 'credit') return;
-      const d = new Date(tx.date);
-      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      allInvestedByDate[dateStr] = (allInvestedByDate[dateStr] || 0) + tx.amount;
-    });
-    const allInvestedMap = new Map<number, number>();
-    let runningTotal = 0;
-    Object.keys(allInvestedByDate)
-      .sort()
-      .forEach((dateStr) => {
-        runningTotal += allInvestedByDate[dateStr];
-        allInvestedMap.set(new Date(dateStr + 'T00:00:00').getTime(), runningTotal);
-      });
-    let lastAmt = 0;
-    const filledInvested: [number, number][] = cumulativeSeriesData.map(([ts]) => {
-      if (allInvestedMap.has(ts)) lastAmt = allInvestedMap.get(ts)!;
-      return [ts, lastAmt];
-    });
-
+    if (!mfInfoData || !mutualFundsTransactionsData || !navHistoryBatch) {
+      return { combined: [] as MfLineSeries[], byFund: {} as Record<string, MfLineSeries[]> };
+    }
+    const series = buildMfValueSeries(mutualFundsTransactionsData, mfInfoData, navHistoryBatch);
+    const byFund = Object.fromEntries(
+      Object.entries(series.byFund).map(([fundName, fundSeries]) => [
+        fundName,
+        [
+          lineSeries(fundName, fundSeries.valuation, VALUATION_COLOR),
+          lineSeries('Cumulative Invested', fundSeries.invested, INVESTED_COLOR),
+        ],
+      ])
+    );
     const combined = [
-      {
-        name: 'Total Portfolio Valuation',
-        data: cumulativeSeriesData,
-        type: 'line',
-        color: '#3b82f6',
-        dashStyle: 'Solid',
-        marker: { enabled: false },
-      },
-      {
-        name: 'Cumulative Amount Invested',
-        data: filledInvested,
-        type: 'line',
-        color: '#fbbf24',
-        dashStyle: 'Solid',
-        marker: { enabled: false },
-      },
+      lineSeries('Total Portfolio Valuation', series.combined.valuation, VALUATION_COLOR),
+      lineSeries('Cumulative Amount Invested', series.combined.invested, INVESTED_COLOR),
     ];
-
     return { combined, byFund };
   }, [mfInfoData, mutualFundsTransactionsData, navHistoryBatch]);
 
@@ -288,133 +142,6 @@ export default function MutualFundsDashboardPage() {
     selectedFund === 'All'
       ? chartData.combined
       : (chartData.byFund[selectedFund] ?? chartData.combined);
-
-  const theme = useAppStore((s) => s.theme);
-
-  // Remove Reset button and related logic from rangeSelectorButtons
-  const chartOptions = useMemo(() => {
-    const isDark = theme === 'dark';
-    const rangeSelectorButtons = [
-      { type: 'month', count: 1, text: '1m', title: 'View 1 month' },
-      { type: 'month', count: 3, text: '3m', title: 'View 3 months' },
-      { type: 'month', count: 6, text: '6m', title: 'View 6 months' },
-      { type: 'ytd', text: 'YTD', title: 'View year to date' },
-      { type: 'year', count: 1, text: '1y', title: 'View 1 year' },
-      { type: 'all', text: 'All', title: 'View all' },
-    ];
-    return {
-      chart: {
-        type: 'line',
-        backgroundColor: 'transparent',
-        height: 400,
-      },
-      title: {
-        text: selectedFund === 'All' ? 'Mutual Fund Valuation Growth' : selectedFund,
-        style: { fontWeight: 600, fontSize: '1.1rem', color: isDark ? '#fff' : '#18181b' },
-      },
-      rangeSelector: {
-        selected: 6,
-        inputEnabled: false,
-        buttons: rangeSelectorButtons,
-        buttonTheme: {
-          fill: isDark ? '#232323' : '#fff',
-          stroke: isDark ? '#444' : '#ccc',
-          style: {
-            color: isDark ? '#fff' : '#18181b',
-          },
-          states: {
-            hover: {
-              fill: isDark ? '#333' : '#f0f0f0',
-              style: { color: isDark ? '#fff' : '#18181b' },
-            },
-            select: {
-              fill: isDark ? '#444' : '#e0e0e0',
-              style: { color: isDark ? '#fff' : '#18181b' },
-            },
-          },
-        },
-        labelStyle: { color: isDark ? '#fff' : '#18181b' },
-      },
-      xAxis: {
-        type: 'datetime',
-        labels: { style: { color: isDark ? '#ccc' : '#18181b' } },
-        lineColor: isDark ? '#444' : '#ccc',
-        tickColor: isDark ? '#444' : '#ccc',
-      },
-      yAxis: {
-        title: { text: 'Valuation (₹)', style: { color: isDark ? '#fff' : '#18181b' } },
-        labels: {
-          style: { color: isDark ? '#ccc' : '#18181b' },
-          formatter: function (this: Highcharts.AxisLabelsFormatterContextObject) {
-            return '₹' + this.value;
-          },
-        },
-        min: 0,
-        gridLineColor: isDark ? '#333' : '#e5e7eb', // dim grid lines in dark mode
-      },
-      tooltip: {
-        shared: true,
-        useHTML: true,
-        formatter: function (this: unknown) {
-          const self = this as {
-            x: number;
-            points?: { series: { name: string; color: string }; y: number }[];
-          };
-          let s = `<span style="font-size:1em;">${Highcharts.dateFormat('%d %b %Y', self.x)}</span><br/>`;
-          (self.points || []).forEach((point) => {
-            s += `<span style="color:${point.series.color};font-size:1.2em;">●</span> <span style="font-weight:500">${point.series.name}:</span> <b>₹${point.y?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</b><br/>`;
-          });
-          return s;
-        },
-        backgroundColor: isDark ? '#18181b' : '#fff',
-        style: { color: isDark ? '#fff' : '#18181b' },
-        borderColor: isDark ? '#333' : '#ccc',
-      },
-      series: activeChartSeries,
-      credits: { enabled: false },
-      navigator: { enabled: false },
-      scrollbar: { enabled: false },
-      legend: {
-        enabled: true,
-        layout: 'horizontal',
-        align: 'center',
-        verticalAlign: 'bottom',
-        itemStyle: {
-          color: isDark ? '#fff' : '#18181b',
-          fontWeight: 500,
-        },
-        symbolHeight: 12,
-        symbolWidth: 12,
-        symbolRadius: 6,
-        itemMarginTop: 6,
-        itemMarginBottom: 6,
-      },
-      plotOptions: {
-        series: {
-          events: {
-            legendItemClick: function (this: Highcharts.Series) {
-              const chart = this.chart;
-              const visibleSeries = chart.series.filter((s) => s.visible);
-              if (visibleSeries.length === 0) {
-                // Only one series is visible and it's the clicked one: show all
-                chart.series.forEach((s) => s.show());
-              } else {
-                // Hide all except the clicked one
-                chart.series.forEach((s) => {
-                  if (s === this) {
-                    s.show();
-                  } else {
-                    s.hide();
-                  }
-                });
-              }
-              return false;
-            },
-          },
-        },
-      },
-    };
-  }, [activeChartSeries, selectedFund, theme]);
 
   // Loading and error states
   const isLoading = mfInfoLoading || transactionsLoading || navHistoryLoading;
@@ -544,11 +271,9 @@ export default function MutualFundsDashboardPage() {
       {/* Mutual Fund Growth Chart */}
       {chartData.combined.length > 0 && (
         <div className="bg-card rounded-lg p-4 mb-6">
-          <HighchartsReact
-            highcharts={Highcharts}
-            constructorType="stockChart"
-            options={chartOptions}
-            containerProps={{ style: { height: 400 } }}
+          <MfValuationChart
+            series={activeChartSeries}
+            title={selectedFund === 'All' ? 'Mutual Fund Valuation Growth' : selectedFund}
           />
         </div>
       )}

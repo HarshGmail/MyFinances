@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import _ from 'lodash';
+import groupBy from 'lodash/groupBy';
 import {
   useCryptoTransactionsQuery,
   useCryptoCoinPricesQuery,
@@ -19,7 +19,9 @@ import {
   PortfolioMetrics,
   OwnedStock,
 } from './types';
-import { netGoldInvested, totalGoldGrams } from '@myfinances/core/calc/goldCategories';
+import { goldCostBasis, totalGoldGrams } from '@myfinances/core/calc/goldCategories';
+import { groupCryptoHoldings } from '@myfinances/core/calc/cryptoHoldings';
+import { calcMFPortfolio } from '@myfinances/core/calc/portfolioCalculations';
 
 export const usePipData = (selectedCoins: string[], selectedStocks: string[] = []) => {
   // Crypto data queries
@@ -45,32 +47,10 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
     useMutualFundTransactionsQuery();
   const { data: mfInfoData, isLoading: mfInfoLoading } = useMutualFundInfoFetchQuery();
 
-  // Calculate crypto invested map
-  const cryptoInvestedMap = useMemo(() => {
-    if (!cryptoTransactions) return {};
-    const grouped = _.groupBy(
-      cryptoTransactions,
-      (tx) => tx.coinSymbol?.toUpperCase() || tx.coinName?.toUpperCase()
-    );
-    const map: Record<string, { invested: number; units: number; coinName: string }> = {};
-    Object.entries(grouped).forEach(([symbol, txs]) => {
-      let invested = 0;
-      let units = 0;
-      let coinName = '';
-      txs.forEach((tx) => {
-        if (tx.type === 'credit') {
-          invested += tx.amount;
-          units += tx.quantity ?? 0;
-        } else if (tx.type === 'debit') {
-          invested -= tx.amount;
-          units -= tx.quantity ?? 0;
-        }
-        coinName = tx.coinName;
-      });
-      map[symbol] = { invested, units, coinName };
-    });
-    return map;
-  }, [cryptoTransactions]);
+  const cryptoInvestedMap = useMemo(
+    () => groupCryptoHoldings(cryptoTransactions ?? []),
+    [cryptoTransactions]
+  );
 
   // Calculate owned coins
   const ownedCoins: OwnedCoin[] = useMemo(() => {
@@ -84,30 +64,18 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
       }));
   }, [cryptoInvestedMap]);
 
-  // Calculate mutual funds grouping
-  const mfGrouped = useMemo(() => {
-    if (!mutualFundsTransactionsData) return {};
-    return _.groupBy(mutualFundsTransactionsData, 'fundName');
-  }, [mutualFundsTransactionsData]);
-
-  // Calculate owned mutual funds
   const ownedMutualFunds: OwnedMutualFund[] = useMemo(() => {
     if (!mutualFundsTransactionsData || !mfInfoData) return [];
-    return Object.entries(mfGrouped)
-      .map(([fundName, txs]) => {
-        const totalUnits = txs.reduce((sum, tx) => sum + tx.numOfUnits, 0);
-        const totalInvested = txs.reduce((sum, tx) => sum + tx.amount, 0);
-        const info = mfInfoData.find((info) => info.fundName === fundName);
-
-        return {
-          fundName,
-          schemeNumber: info?.schemeNumber || null,
-          totalUnits,
-          totalInvested,
-        };
-      })
-      .filter((fund) => fund.totalUnits > 0);
-  }, [mfGrouped, mfInfoData, mutualFundsTransactionsData]);
+    return calcMFPortfolio(mutualFundsTransactionsData, mfInfoData, {})
+      .fundData.filter((fund) => fund.totalUnits > 0)
+      .map((fund) => ({
+        fundName: fund.fundName,
+        schemeNumber:
+          mfInfoData.find((info) => info.fundName === fund.fundName)?.schemeNumber || null,
+        totalUnits: fund.totalUnits,
+        totalInvested: fund.totalInvested,
+      }));
+  }, [mfInfoData, mutualFundsTransactionsData]);
 
   // Get scheme numbers for NAV fetching
   const schemeNumbers = useMemo(() => {
@@ -146,7 +114,7 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
 
   const ownedStocks: OwnedStock[] = useMemo(() => {
     if (!stockTransactions) return [];
-    const grouped = _.groupBy(stockTransactions, 'stockName'); // base symbol stored as stockName
+    const grouped = groupBy(stockTransactions, 'stockName'); // base symbol stored as stockName
     return Object.entries(grouped)
       .map(([symbol, txs]) => {
         // credit = buy (+), debit = sell (-)
@@ -190,7 +158,7 @@ export const usePipData = (selectedCoins: string[], selectedStocks: string[] = [
     if (!goldTransactions) return null;
 
     const totalGold = totalGoldGrams(goldTransactions);
-    const totalInvested = netGoldInvested(goldTransactions);
+    const totalInvested = goldCostBasis(goldTransactions);
 
     let currentGoldRate = 0;
     if (goldRatesData?.data && goldRatesData.data.length > 0) {

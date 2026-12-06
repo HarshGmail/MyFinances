@@ -1,6 +1,5 @@
-import { useMemo } from 'react';
 import { Control, FieldValues, Path, UseFormSetValue } from 'react-hook-form';
-import { debounce } from 'lodash';
+import { SEARCH_DEBOUNCE_MS, useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 import {
   FormControl,
   FormDescription,
@@ -39,10 +38,7 @@ export function CoinSearchField<T extends FieldValues>({
 }: CoinSearchFieldProps<T>) {
   const { data: coinSuggestions } = useSearchCryptoQuery(coinNameInput);
 
-  const debouncedSetInput = useMemo(
-    () => debounce((val: string) => setCoinNameInput(val), 1000),
-    [setCoinNameInput]
-  );
+  const debouncedSetInput = useDebouncedCallback(setCoinNameInput, SEARCH_DEBOUNCE_MS);
 
   return (
     <>

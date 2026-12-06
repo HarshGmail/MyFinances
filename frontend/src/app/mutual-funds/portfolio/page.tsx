@@ -25,7 +25,7 @@ import { AddMfTransactionForm } from '@/app/mutual-funds/portfolio/AddMfTransact
 import { OtpDateInput } from '@/components/ui/otp-date-input';
 import { MutualFundInfo } from '@myfinances/core/types';
 import { useSearchMutualFundsQuery } from '@myfinances/core/api';
-import { debounce } from 'lodash';
+import { SEARCH_DEBOUNCE_MS, useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 import {
   Command,
   CommandEmpty,
@@ -85,9 +85,7 @@ export default function MutualFundsPortfolioPage() {
   const { data: fundSuggestions } = useSearchMutualFundsQuery(fundNameInput);
 
   // Debounced handler
-  const debouncedSetFundNameInput = debounce((val: string) => {
-    setFundNameInput(val);
-  }, 1000);
+  const debouncedSetFundNameInput = useDebouncedCallback(setFundNameInput, SEARCH_DEBOUNCE_MS);
 
   // Mutual Fund Add Form logic
   const { mutate: addMutualFund, isPending: isAdding } = useAddMutualFundInfoMutation();

@@ -1,15 +1,13 @@
 'use client';
 
 import { useMemo } from 'react';
-import dynamic from 'next/dynamic';
 import Highcharts from 'highcharts/highstock';
+import HighchartsReact from 'highcharts-react-official';
 import { MutualFundNavHistoryData } from '@myfinances/core/types';
 import { MF_INTERVALS, filterNavDataByInterval } from '@myfinances/core/calc/mfMetrics';
 import { useAppStore } from '@/store/useAppStore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useUrlState } from '@/utils/useUrlState';
-
-const HighchartsReact = dynamic(() => import('highcharts-react-official'), { ssr: false });
 
 interface MFNavChartProps {
   navData?: MutualFundNavHistoryData[];

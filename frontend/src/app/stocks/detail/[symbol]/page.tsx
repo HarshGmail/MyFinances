@@ -7,11 +7,16 @@ import {
 } from '@myfinances/core/api/query/stocks';
 import CompanySearchBar from './CompanySearchBar';
 import CompanyHeader from './CompanyHeader';
-import PriceChart from './PriceChart';
 import SnapshotVerdict from './SnapshotVerdict';
 import FundamentalsGrid from './FundamentalsGrid';
 import StockNotFound from './StockNotFound';
 import { Skeleton } from '@/components/ui/skeleton';
+import dynamic from 'next/dynamic';
+
+const PriceChart = dynamic(() => import('./PriceChart'), {
+  ssr: false,
+  loading: () => <Skeleton className="h-96 w-full" />,
+});
 
 export default function StockDetailPage() {
   const params = useParams();

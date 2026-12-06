@@ -40,7 +40,12 @@ export function MobileNav({ user, onLogout }: MobileNavProps) {
   return (
     <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
       <SheetTrigger asChild className="md:hidden">
-        <Button variant="ghost" size="icon" className="p-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="p-1"
+          aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+        >
           {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </Button>
       </SheetTrigger>

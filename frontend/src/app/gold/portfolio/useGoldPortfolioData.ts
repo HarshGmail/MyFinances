@@ -5,11 +5,14 @@ import { useCapitalGainsQuery } from '@myfinances/core/api/query/capitalGains';
 import { getPastDate, getTimeframes } from '@myfinances/core/calc/chartHelpers';
 import Highcharts from 'highcharts';
 import { useUrlState } from '@/utils/useUrlState';
+import { computeUnrealizedGains } from '@myfinances/core/calc/unrealizedGains';
 import {
   computeGoldStats,
   getGoldCategory,
   isLeaseCategory,
 } from '@myfinances/core/calc/goldCategories';
+
+const GOLD_HOLDING_KEY = 'gold';
 
 export function useGoldPortfolioData() {
   const { theme } = useAppStore();
@@ -41,16 +44,14 @@ export function useGoldPortfolioData() {
   }, [transactions, filteredRates]);
 
   const goldUnrealized = useMemo(() => {
-    const lots = cgData?.byAsset?.gold?.currentLots ?? [];
     const livePrice = goldStats?.currentPrice ?? 0;
-    let stcg = 0,
-      ltcg = 0;
-    for (const lot of lots) {
-      const gain = (livePrice - lot.costPerGram) * lot.grams;
-      if (lot.holdingDays > 730) ltcg += gain;
-      else stcg += gain;
-    }
-    return { stcg, ltcg, flat30: 0, stcgTax: 0, ltcgTax: Math.max(0, ltcg) * 0.125, flatTax: 0 };
+    const lots = (cgData?.byAsset?.gold?.currentLots ?? []).map((lot) => ({
+      key: GOLD_HOLDING_KEY,
+      units: lot.grams,
+      costPerUnit: lot.costPerGram,
+      holdingDays: lot.holdingDays,
+    }));
+    return computeUnrealizedGains(lots, new Map([[GOLD_HOLDING_KEY, livePrice]]), 'gold').totals;
   }, [cgData, goldStats]);
 
   const transactionPlotLines = useMemo(() => {

@@ -26,15 +26,20 @@ export function EpfAccountsDrawer({
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerTrigger asChild>
-        <Button size="icon" variant="outline">
+        <Button size="icon" variant="outline" aria-label="Open EPF accounts">
           <Plus className="h-4 w-4" />
         </Button>
       </DrawerTrigger>
-      <DrawerContent className="h-full w-[35%] ml-auto">
+      <DrawerContent className="h-full w-full sm:w-[35%] ml-auto">
         <DrawerHeader className="border-b">
           <div className="flex justify-between items-center">
             <DrawerTitle>EPF Declarations</DrawerTitle>
-            <Button size="icon" variant="outline" onClick={onAddAccountClick}>
+            <Button
+              size="icon"
+              variant="outline"
+              aria-label="Add EPF account"
+              onClick={onAddAccountClick}
+            >
               <Plus className="h-4 w-4" />
             </Button>
           </div>

@@ -1,4 +1,4 @@
-import Highcharts from 'highcharts/highstock';
+import Highcharts from 'highcharts/esm/highstock';
 import type { YAxisPlotLinesOptions, XAxisPlotLinesOptions } from 'highcharts/highstock';
 import {
   extractChartData,

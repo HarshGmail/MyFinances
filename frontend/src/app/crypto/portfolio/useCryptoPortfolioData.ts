@@ -2,25 +2,19 @@ import { useMemo, useCallback, useRef } from 'react';
 import { useCryptoCoinPricesQuery, useCryptoTransactionsQuery } from '@myfinances/core/api';
 import { useMultipleCoinCandlesQuery } from '@myfinances/core/api/query/crypto';
 import { useCapitalGainsQuery } from '@myfinances/core/api/query/capitalGains';
-import xirr, { XirrTransaction as XirrCashFlow } from '@myfinances/core/calc/xirr';
+import { computeUnrealizedGains } from '@myfinances/core/calc/unrealizedGains';
 import { CryptoTransaction } from '@myfinances/core/types';
 import {
+  CryptoPosition,
   groupCryptoHoldings,
   heldCoinSymbols,
+  summariseCryptoPositions,
   valueCryptoHoldings,
 } from '@myfinances/core/calc/cryptoHoldings';
 import { useUrlState } from '@/utils/useUrlState';
+import { getPastDate } from '@myfinances/core/calc/chartHelpers';
 
-export interface PortfolioItem {
-  coinName: string;
-  currency: string;
-  balance: number;
-  currentPrice: number | null;
-  investedAmount: number;
-  currentValue: number;
-  profitLoss: number;
-  profitLossPercentage: number;
-}
+export type PortfolioItem = CryptoPosition;
 
 export const CRYPTO_TIMEFRAMES = [
   { label: '1D', days: 1 },
@@ -66,7 +60,8 @@ export function useCryptoPortfolioData() {
 
   const selectedTimeframe =
     CRYPTO_TIMEFRAMES.find((tf) => tf.label === timeframe) || CRYPTO_TIMEFRAMES[6];
-  const timeframeStart = Date.now() - selectedTimeframe.days * 24 * 60 * 60 * 1000;
+  const timeframeDays = selectedTimeframe.days;
+  const timeframeStart = useMemo(() => getPastDate(timeframeDays), [timeframeDays]);
 
   const {
     data: transactions,
@@ -90,27 +85,20 @@ export function useCryptoPortfolioData() {
     [coinPrices, investedMap]
   );
 
-  const cryptoUnrealized = useMemo(() => {
-    const lots = cgData?.byAsset?.crypto?.currentLots ?? [];
-    let flat30 = 0;
-    for (const lot of lots) {
-      if (!coinPrices?.data) continue;
-      const portfolioItem = portfolioData.find((p) => p.coinName === lot.coinName);
-      if (!portfolioItem?.currentPrice) continue;
-      flat30 += (portfolioItem.currentPrice - lot.costPerUnit) * lot.units;
-    }
-    return { stcg: 0, ltcg: 0, flat30, stcgTax: 0, ltcgTax: 0, flatTax: Math.max(0, flat30) * 0.3 };
-  }, [cgData, portfolioData, coinPrices]);
-
-  const cryptoUnrealizedByCoin = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const lot of cgData?.byAsset?.crypto?.currentLots ?? []) {
-      const portfolioItem = portfolioData.find((p) => p.coinName === lot.coinName);
-      if (!portfolioItem?.currentPrice) continue;
-      map[lot.coinName] =
-        (map[lot.coinName] ?? 0) + (portfolioItem.currentPrice - lot.costPerUnit) * lot.units;
-    }
-    return map;
+  const { cryptoUnrealized, cryptoUnrealizedByCoin } = useMemo(() => {
+    const priceByCoin = new Map<string, number>();
+    portfolioData.forEach(({ coinName, currentPrice }) => {
+      if (currentPrice && !priceByCoin.has(coinName)) priceByCoin.set(coinName, currentPrice);
+    });
+    const lots = (cgData?.byAsset?.crypto?.currentLots ?? []).map((lot) => ({
+      ...lot,
+      key: lot.coinName,
+    }));
+    const { totals, byKey } = computeUnrealizedGains(lots, priceByCoin, 'crypto');
+    const gainByCoin = Object.fromEntries(
+      Object.entries(byKey).map(([coinName, split]) => [coinName, split.flat30])
+    );
+    return { cryptoUnrealized: totals, cryptoUnrealizedByCoin: gainByCoin };
   }, [cgData, portfolioData]);
 
   const coinColorMap = useMemo(() => {
@@ -121,36 +109,22 @@ export function useCryptoPortfolioData() {
     return m;
   }, [portfolioData]);
 
-  const summary = useMemo(() => {
-    const totalInvested = portfolioData.reduce((s, i) => s + i.investedAmount, 0);
-    const totalCurrentValue = portfolioData.reduce((s, i) => s + i.currentValue, 0);
-    const totalProfitLoss = totalCurrentValue - totalInvested;
-    return {
-      totalInvested,
-      totalCurrentValue,
-      totalProfitLoss,
-      totalProfitLossPercentage: totalInvested > 0 ? (totalProfitLoss / totalInvested) * 100 : 0,
-    };
-  }, [portfolioData]);
+  const positionsSummary = useMemo(
+    () => summariseCryptoPositions(portfolioData, transactions ?? []),
+    [portfolioData, transactions]
+  );
 
-  const xirrValue = useMemo(() => {
-    if (!transactions) return null;
-    const grouped: Record<string, number> = {};
-    transactions.forEach((tx) => {
-      const k = new Date(tx.date).toISOString().slice(0, 10);
-      grouped[k] = (grouped[k] || 0) + (tx.type === 'credit' ? -tx.amount : tx.amount);
-    });
-    const flows: XirrCashFlow[] = Object.entries(grouped).map(([d, a]) => ({
-      amount: a,
-      when: new Date(d),
-    }));
-    flows.push({ amount: Number(summary.totalCurrentValue.toFixed(2)), when: new Date() });
-    try {
-      return flows.length ? xirr(flows) * 100 : null;
-    } catch {
-      return null;
-    }
-  }, [transactions, summary.totalCurrentValue]);
+  const summary = useMemo(
+    () => ({
+      totalInvested: positionsSummary.invested,
+      totalCurrentValue: positionsSummary.currentValue,
+      totalProfitLoss: positionsSummary.profitLoss,
+      totalProfitLossPercentage: positionsSummary.profitLossPercentage,
+    }),
+    [positionsSummary]
+  );
+
+  const xirrValue = transactions ? positionsSummary.xirr : null;
 
   const coinSymbols = useMemo(
     () => portfolioData.map((c) => c.currency).filter(Boolean),

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import _ from 'lodash';
+import groupBy from 'lodash/groupBy';
 
 // Queries: mirror usage from your stocks pages
 import { useStockTransactionsQuery } from '@myfinances/core/api/query/stocks';
@@ -33,7 +33,7 @@ export const StocksTab: React.FC<StocksTabProps> = ({
 
   const ownedStocks = useMemo(() => {
     if (!stockTransactions) return [] as { stockName: string; numOfShares: number }[];
-    const grouped = _.groupBy(stockTransactions, 'stockName'); // stockName should already be a symbol you saved
+    const grouped = groupBy(stockTransactions, 'stockName'); // stockName should already be a symbol you saved
     return Object.entries(grouped)
       .map(([stockName, txs]) => {
         const totalShares = (txs as typeof stockTransactions).reduce(
