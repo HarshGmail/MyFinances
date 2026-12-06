@@ -1,4 +1,4 @@
-import type { GoldCategory, GoldTransaction } from '../types';
+import type { GoldCategory, GoldTransaction, SafeGoldRate } from '../types';
 import { averageCostPosition, snapDustUnits } from './averageCost';
 import xirr from './xirr';
 
@@ -34,6 +34,15 @@ export function netGoldInvested(transactions: GoldHolding[]): number {
 
 export function totalGoldGrams(transactions: GoldHolding[]): number {
   return snapDustUnits(transactions.reduce((sum, tx) => sum + signedGoldGrams(tx), 0));
+}
+
+function isUsableRate(rate: number): boolean {
+  return Number.isFinite(rate) && rate > 0;
+}
+
+export function latestGoldRate(rates: SafeGoldRate[] | undefined): number | null {
+  const usable = (rates ?? []).map((row) => parseFloat(row.rate)).filter(isUsableRate);
+  return usable.length ? usable[usable.length - 1] : null;
 }
 
 type DatedGoldHolding = GoldHolding & Pick<GoldTransaction, 'date'>;

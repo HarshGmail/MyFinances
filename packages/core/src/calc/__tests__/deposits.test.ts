@@ -93,7 +93,10 @@ describe('deposit interest', () => {
   });
 
   it('spreads a legacy RD without a monthly deposit over the installments paid so far', () => {
-    const rd = recurringDeposit({ monthlyDeposit: undefined as unknown as number, amountInvested: 6000 });
+    const rd = recurringDeposit({
+      monthlyDeposit: undefined as unknown as number,
+      amountInvested: 6000,
+    });
     const asOf = new Date(2025, 5, 10);
     expect(recurringDepositInstallmentAmount(rd, asOf)).toBe(1000);
     const progress = recurringDepositProgress(rd, asOf);

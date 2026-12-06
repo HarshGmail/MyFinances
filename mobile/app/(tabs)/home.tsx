@@ -7,6 +7,7 @@ import { formatCurrency, formatSignedPercent } from '@myfinances/core/calc/numbe
 import { Card, Label, LoadingState, Row, Screen } from '@/components/ui';
 import { useSession } from '@/lib/session';
 import { CapitalGainsOverview } from '@/components/CapitalGains';
+import { PriceGapNotice } from '@/components/PriceGapNotice';
 import { changeClass } from '@/lib/theme';
 
 interface AssetSummary {
@@ -73,6 +74,7 @@ export default function HomeScreen() {
     isInitialLoad,
     isRefreshing,
     aiPrompt,
+    priceAvailability,
   } = useHomePortfolioData(userName);
 
   if (isInitialLoad) return <LoadingState />;
@@ -90,6 +92,7 @@ export default function HomeScreen() {
         </Pressable>
       }
     >
+      <PriceGapNotice availability={priceAvailability} />
       <Card>
         <Label>Total value</Label>
         <Text className="text-3xl font-bold text-foreground">

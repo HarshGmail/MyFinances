@@ -5,10 +5,11 @@ import dynamic from 'next/dynamic';
 import { SummaryStatCard } from '@/components/custom/SummaryStatCard';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Copy, CopyCheck, Info } from 'lucide-react';
+import { AlertTriangle, Copy, CopyCheck, Info } from 'lucide-react';
 import { formatCurrency, formatToPercentage } from '@myfinances/core/calc/numbers';
 import { getProfitLossColor } from '@myfinances/core/calc/text';
 import { useHomePortfolioData } from '@myfinances/core/hooks/useHomePortfolioData';
+import { describePriceGaps, PriceAvailability } from '@myfinances/core/hooks/dataFeeds';
 import { useAppStore } from '@/store/useAppStore';
 import AssetPortfolioCard from './AssetPortfolioCard';
 import DepositCard from './DepositCard';
@@ -19,6 +20,24 @@ import HomeInfoSheet from './HomeInfoSheet';
 import RefreshIndicator from './RefreshIndicator';
 
 const Chart = dynamic(() => import('./Chart'), { ssr: false });
+
+function PriceGapNotice({ availability }: { availability: PriceAvailability }) {
+  if (!availability.hasGaps) return null;
+  return (
+    <div
+      role="status"
+      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300"
+    >
+      <span className="flex items-center gap-1.5">
+        <AlertTriangle className="h-4 w-4 shrink-0" />
+        {describePriceGaps(availability)}
+      </span>
+      <Button variant="outline" size="sm" onClick={availability.retry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
 
 export default function Home() {
   const [copied, setCopied] = useState(false);
@@ -53,6 +72,7 @@ export default function Home() {
     isRefreshing,
     lastUpdatedAt,
     aiPrompt,
+    priceAvailability,
   } = useHomePortfolioData(userDisplayName);
 
   const handleCopyPrompt = useCallback(async () => {
@@ -112,6 +132,7 @@ export default function Home() {
         </div>
       </div>
       <HomeInfoSheet open={infoOpen} onOpenChange={setInfoOpen} />
+      <PriceGapNotice availability={priceAvailability} />
 
       {/* Summary stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">

@@ -4,7 +4,7 @@ import {
   useMutualFundInfoFetchQuery,
   useMfapiRecentNavQuery,
   useGoldTransactionsQuery,
-  useSafeGoldRatesQuery,
+  useRecentSafeGoldRatesQuery,
   useCryptoTransactionsQuery,
   useCryptoTickerChangesQuery,
 } from '../api';
@@ -26,9 +26,9 @@ import {
   STOCK_REFRESH_MS_CLOSED,
   STOCK_REFRESH_MS_OPEN,
 } from '../calc/marketHours';
+import { totalGoldGrams } from '../calc/goldCategories';
+import { buildPriceAvailability, DataFeed, isFeedSettled } from './dataFeeds';
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-const GOLD_RATE_LOOKBACK_DAYS = 7;
 const MARKET_STATUS_POLL_MS = 60 * 1000;
 
 function useNseMarketStatus(): NseMarketStatus {
@@ -56,11 +56,7 @@ export function useTodayMovesData() {
   );
   const recentNavQuery = useMfapiRecentNavQuery(schemeNumbers);
 
-  const endDate = new Date().toISOString().slice(0, 10);
-  const startDate = new Date(Date.now() - GOLD_RATE_LOOKBACK_DAYS * MS_PER_DAY)
-    .toISOString()
-    .slice(0, 10);
-  const goldRatesQuery = useSafeGoldRatesQuery({ startDate, endDate });
+  const goldRatesQuery = useRecentSafeGoldRatesQuery();
 
   const cryptoHoldings = useMemo(
     () => groupCryptoHoldings(cryptoTransactionsQuery.data ?? []),
@@ -104,21 +100,43 @@ export function useTodayMovesData() {
   const total = useMemo(() => combineMoves(moves), [moves]);
   const movers = useMemo(() => topMovers(moves), [moves]);
 
-  const baseQueries = [
+  const holdsGold = totalGoldGrams(goldTransactionsQuery.data ?? []) > 0;
+  const dataFeeds: DataFeed[] = [
+    { label: 'Stocks', query: stocksQuery },
+    { label: 'Mutual funds', query: mfTransactionsQuery },
+    { label: 'Mutual fund list', query: mfInfoQuery },
+    { label: 'Gold', query: goldTransactionsQuery },
+    { label: 'Crypto', query: cryptoTransactionsQuery },
+    { label: 'Mutual fund NAVs', query: recentNavQuery, needed: schemeNumbers.length > 0 },
+    { label: 'Gold rate', query: goldRatesQuery, needed: holdsGold },
+    { label: 'Crypto prices', query: tickerChangesQuery, needed: heldCoins.length > 0 },
+  ];
+  const allQueries = [
     stocksQuery,
     mfTransactionsQuery,
     mfInfoQuery,
     goldTransactionsQuery,
     cryptoTransactionsQuery,
+    recentNavQuery,
+    goldRatesQuery,
+    tickerChangesQuery,
   ];
-  const priceQueries = [recentNavQuery, goldRatesQuery, tickerChangesQuery];
-  const allQueries = [...baseQueries, ...priceQueries];
 
-  const baseDataArrived = baseQueries.every((query) => query.data !== undefined);
-  const navReady = schemeNumbers.length === 0 || recentNavQuery.data !== undefined;
-  const goldReady = !goldTransactionsQuery.data?.length || goldRatesQuery.data !== undefined;
-  const cryptoReady = heldCoins.length === 0 || tickerChangesQuery.data !== undefined;
-  const isInitialLoad = !baseDataArrived || !navReady || !goldReady || !cryptoReady;
+  const unpricedStocks = (stocksQuery.data?.portfolio ?? [])
+    .filter((stock) => stock.numOfShares > 0 && !stock.isDataAvailable)
+    .map((stock) => stock.stockName);
+  const tickers = tickerChangesQuery.data?.data;
+  const unpricedCoins = tickers ? heldCoins.filter((coin) => !tickers[coin]) : [];
+  const priceAvailability = buildPriceAvailability(
+    dataFeeds,
+    [...unpricedStocks, ...unpricedCoins],
+    [
+      ...(unpricedStocks.length ? [stocksQuery] : []),
+      ...(unpricedCoins.length ? [tickerChangesQuery] : []),
+    ]
+  );
+
+  const isInitialLoad = !dataFeeds.every(isFeedSettled);
 
   const isRefreshing = allQueries.some((query) => query.isFetching);
   const updateTimestamps = allQueries
@@ -135,5 +153,6 @@ export function useTodayMovesData() {
     isInitialLoad,
     isRefreshing,
     lastUpdatedAt,
+    priceAvailability,
   };
 }

@@ -13,7 +13,12 @@ import {
   totalGoldGrams,
 } from '../goldCategories';
 import { calcMFPortfolio, summariseMfRows } from '../portfolioCalculations';
-import { CryptoTransaction, GoldTransaction, MutualFundInfo, MutualFundTransaction } from '../../types';
+import {
+  CryptoTransaction,
+  GoldTransaction,
+  MutualFundInfo,
+  MutualFundTransaction,
+} from '../../types';
 
 function cryptoTx(overrides: Partial<CryptoTransaction>): CryptoTransaction {
   return {
@@ -153,7 +158,13 @@ describe('gold holdings', () => {
     const transactions = [
       goldTx({ quantity: 10, amount: 70000 }),
       goldTx({ category: 'lease_interest', quantity: 0.5, amount: 0, date: '2024-04-01' }),
-      goldTx({ type: 'debit', category: 'lease_tds', quantity: 0.05, amount: 0, date: '2024-04-01' }),
+      goldTx({
+        type: 'debit',
+        category: 'lease_tds',
+        quantity: 0.05,
+        amount: 0,
+        date: '2024-04-01',
+      }),
     ];
     expect(totalGoldGrams(transactions)).toBeCloseTo(10.45, 6);
     expect(goldCostBasis(transactions)).toBeCloseTo(70000 * (10.45 / 10.5), 6);
