@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { BarChart3, RefreshCw, Receipt, Search, PieChart } from 'lucide-react';
+import { BarChart3, Lightbulb, RefreshCw, Receipt, Search, PieChart } from 'lucide-react';
 
 export default function StocksPage() {
   const sections = [
@@ -35,6 +35,12 @@ export default function StocksPage() {
         'Deep fundamental analysis across all your holdings — valuation, profitability, growth, and risk',
       icon: PieChart,
       href: '/stocks/analytics',
+    },
+    {
+      title: 'Stock ideas',
+      description: 'Swing and long-term ideas from price data and news, with a track record',
+      icon: Lightbulb,
+      href: '/stocks/ideas',
     },
   ];
 

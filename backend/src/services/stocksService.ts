@@ -4,12 +4,22 @@ import { defaultStockInfoOptions } from './stockServiceHelper';
 import YahooFinance from 'yahoo-finance2';
 import { ChartResult } from '../utils/types';
 import logger from '../utils/logger';
+import { DailyBar } from './stockIdeas/tradeLevels';
+import { istDateString } from './stockIdeas/nseClock';
+import { FundamentalsProfile, NewsHeadline } from './stockIdeas/types';
 
 const yahooFinance = new YahooFinance();
 
 const QUOTE_FETCH_CONCURRENCY = 5;
 const QUOTE_BATCH_DELAY_MS = 300;
 const MS_PER_SECOND = 1000;
+const MS_PER_DAY = 24 * 60 * 60 * MS_PER_SECOND;
+const DAYS_IN_YEAR = 365;
+const NSE_SUFFIX = '.NS';
+
+function toYahooSymbol(symbol: string): string {
+  return symbol.endsWith(NSE_SUFFIX) ? symbol : `${symbol}${NSE_SUFFIX}`;
+}
 
 type ChartInterval = NonNullable<Parameters<typeof yahooFinance.chart>[1]['interval']>;
 
@@ -186,5 +196,86 @@ export class StocksService {
     }
 
     return results;
+  }
+
+  static async fetchDailyBars(symbol: string): Promise<DailyBar[] | null> {
+    const oneYearAgo = new Date(Date.now() - DAYS_IN_YEAR * MS_PER_DAY);
+    try {
+      const chart = await yahooFinance.chart(toYahooSymbol(symbol), {
+        period1: oneYearAgo,
+        interval: '1d',
+      });
+      return chart.quotes.flatMap((quote) =>
+        quote.open == null || quote.high == null || quote.low == null || quote.close == null
+          ? []
+          : [
+              {
+                date: istDateString(quote.date),
+                open: quote.open,
+                high: quote.high,
+                low: quote.low,
+                close: quote.close,
+              },
+            ]
+      );
+    } catch (err) {
+      logger.warn({ err, symbol }, 'Yahoo daily bars failed');
+      return null;
+    }
+  }
+
+  static async fetchFundamentalsProfile(symbol: string): Promise<FundamentalsProfile | null> {
+    try {
+      const summary = await yahooFinance.quoteSummary(toYahooSymbol(symbol), {
+        modules: ['price', 'financialData', 'defaultKeyStatistics', 'summaryDetail'],
+      });
+      const financial = summary.financialData;
+      const keyStatistics = summary.defaultKeyStatistics;
+      return {
+        name: summary.price?.longName ?? summary.price?.shortName ?? symbol,
+        forwardPE: keyStatistics?.forwardPE ?? null,
+        priceToBook: keyStatistics?.priceToBook ?? null,
+        returnOnEquity: financial?.returnOnEquity ?? null,
+        revenueGrowth: financial?.revenueGrowth ?? null,
+        earningsGrowth: financial?.earningsGrowth ?? null,
+        debtToEquity: financial?.debtToEquity ?? null,
+        analystTargetMean: financial?.targetMeanPrice ?? null,
+        analystTargetHigh: financial?.targetHighPrice ?? null,
+        analystTargetLow: financial?.targetLowPrice ?? null,
+        analystCount: financial?.numberOfAnalystOpinions ?? 0,
+        fiftyTwoWeekHigh: summary.summaryDetail?.fiftyTwoWeekHigh ?? null,
+      };
+    } catch (err) {
+      logger.warn({ err, symbol }, 'Yahoo fundamentals profile failed');
+      return null;
+    }
+  }
+
+  static async fetchYahooNews(symbol: string, limit: number): Promise<NewsHeadline[]> {
+    try {
+      const result = await yahooFinance.search(toYahooSymbol(symbol), {
+        newsCount: limit,
+        quotesCount: 0,
+      });
+      return (result.news ?? []).map((item) => ({
+        title: item.title,
+        source: item.publisher ?? 'Yahoo Finance',
+        link: item.link,
+        publishedAt: new Date(item.providerPublishTime).toISOString(),
+      }));
+    } catch (err) {
+      logger.warn({ err, symbol }, 'Yahoo news search failed');
+      return [];
+    }
+  }
+
+  static async fetchCurrentPrices(symbols: string[]): Promise<Record<string, number | null>> {
+    const quotes = await this.fetchNSEQuotes(symbols);
+    return Object.fromEntries(
+      symbols.map((symbol) => [
+        symbol,
+        quotes[symbol]?.chart?.result?.[0]?.meta?.regularMarketPrice ?? null,
+      ])
+    );
   }
 }

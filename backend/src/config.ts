@@ -53,6 +53,13 @@ interface Config {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
 
+  ANTHROPIC_API_KEY?: string;
+  IDEAS_MAX_STOCKS: number;
+  IDEAS_SCHEDULER_ENABLED: boolean;
+  IDEAS_PRICE_INPUT_PER_MTOK_USD: number;
+  IDEAS_PRICE_OUTPUT_PER_MTOK_USD: number;
+  USD_INR: number;
+
   ENABLE_SWAGGER_UI: boolean;
 }
 
@@ -89,6 +96,14 @@ const config: Config = {
   VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
   VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
   VAPID_SUBJECT: process.env.VAPID_SUBJECT || 'mailto:support@my-finances.site',
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+  IDEAS_MAX_STOCKS: parseInt(process.env.IDEAS_MAX_STOCKS || '40', 10),
+  IDEAS_SCHEDULER_ENABLED: process.env.IDEAS_SCHEDULER === 'on',
+  IDEAS_PRICE_INPUT_PER_MTOK_USD: parseFloat(process.env.IDEAS_PRICE_INPUT_PER_MTOK_USD || '0.10'),
+  IDEAS_PRICE_OUTPUT_PER_MTOK_USD: parseFloat(
+    process.env.IDEAS_PRICE_OUTPUT_PER_MTOK_USD || '0.50'
+  ),
+  USD_INR: parseFloat(process.env.USD_INR || '85'),
   ENABLE_SWAGGER_UI: process.env.ENABLE_SWAGGER_UI === 'true',
 };
 
