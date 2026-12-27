@@ -355,6 +355,137 @@
         }
       }
     },
+    "/api/stocks/watchlist": {
+      "get": {
+        "tags": ["Stocks"],
+        "summary": "Get the user's stock watchlist used for stock ideas",
+        "responses": {
+          "200": { "description": "Watchlist symbols with added dates" },
+          "401": { "description": "Authentication required" }
+        }
+      },
+      "put": {
+        "tags": ["Stocks"],
+        "summary": "Replace the stock watchlist (NSE symbols, up to 100)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["symbols"],
+                "properties": {
+                  "symbols": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Saved watchlist" },
+          "400": { "description": "Invalid watchlist" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/stocks/ideas": {
+      "get": {
+        "tags": ["Stocks"],
+        "summary": "Open stock ideas (swing and long-term) for the authenticated user",
+        "parameters": [
+          {
+            "name": "style",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["swing", "longTerm"] }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Open ideas, last run status and refreshes remaining today" },
+          "400": { "description": "Invalid style" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/stocks/ideas/history": {
+      "get": {
+        "tags": ["Stocks"],
+        "summary": "Closed stock ideas and track record statistics per style",
+        "responses": {
+          "200": {
+            "description": "Closed ideas, open count and per-style hit rate and average return"
+          },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/stocks/ideas/accountability": {
+      "get": {
+        "tags": ["Stocks"],
+        "summary": "AI spend, taken-idea P&L, ROI and hypothetical paper P&L",
+        "responses": {
+          "200": { "description": "Accountability summary in INR" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/stocks/ideas/refresh": {
+      "post": {
+        "tags": ["Stocks"],
+        "summary": "Start a stock idea run for the user (3 per day)",
+        "responses": {
+          "202": { "description": "Run started" },
+          "401": { "description": "Authentication required" },
+          "409": { "description": "A run is already in progress" },
+          "429": { "description": "Daily refresh limit reached" }
+        }
+      }
+    },
+    "/api/stocks/ideas/{id}/taken": {
+      "post": {
+        "tags": ["Stocks"],
+        "summary": "Link a stock transaction to an idea as taken",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["transactionId"],
+                "properties": { "transactionId": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Transaction linked" },
+          "404": { "description": "Idea or transaction not found" },
+          "422": { "description": "Transaction is for a different stock" }
+        }
+      }
+    },
+    "/api/stocks/ideas/{id}/taken/{transactionId}": {
+      "delete": {
+        "tags": ["Stocks"],
+        "summary": "Unlink a stock transaction from an idea",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Transaction unlinked" },
+          "404": { "description": "Idea not found" }
+        }
+      }
+    },
     "/api/stocks/nse-quote": {
       "get": {
         "tags": ["Stocks"],

@@ -1102,3 +1102,118 @@ export interface CardSyncJobStatus {
   result: CardSyncResult | null;
   error: string | null;
 }
+
+export type StockIdeaStyle = 'swing' | 'longTerm';
+export type StockIdeaAction = 'BUY' | 'ADD' | 'HOLD' | 'TRIM' | 'SELL';
+export type StockIdeaStatus = 'open' | 'target_hit' | 'stop_hit' | 'expired' | 'not_triggered';
+
+export interface StockIdeaNews {
+  title: string;
+  link: string;
+  source: string;
+  publishedAt: string;
+}
+
+export interface StockIdeaSuggestion {
+  id: string;
+  type: 'credit' | 'debit';
+  date: string;
+  numOfShares: number;
+  marketPrice: number;
+}
+
+export interface StockIdea {
+  id: string;
+  symbol: string;
+  name: string;
+  style: StockIdeaStyle;
+  action: StockIdeaAction;
+  entryLow: number;
+  entryHigh: number;
+  target: number;
+  stop: number | null;
+  rewardRisk: number | null;
+  horizon: string;
+  confidence: 'low' | 'medium' | 'high';
+  thesis: string[];
+  risks: string[];
+  news: StockIdeaNews[];
+  source: 'ai' | 'levels';
+  issuedAt: string;
+  priceAtIssue: number;
+  horizonEndsOn: string;
+  status: StockIdeaStatus;
+  closedAt: string | null;
+  closePrice: number | null;
+  attributedCostInr: number;
+  takenTransactionIds: string[];
+  suggestedTransactions: StockIdeaSuggestion[];
+}
+
+export interface StockIdeaRunSummary {
+  id: string;
+  trigger: 'manual' | 'scheduled';
+  status: 'running' | 'succeeded' | 'failed';
+  startedAt: string;
+  finishedAt: string | null;
+  stocks: number;
+  ideaCount: number;
+  costInr: number;
+  errors: { symbol?: string; message: string }[];
+}
+
+export interface StockIdeasResponse {
+  aiEnabled: boolean;
+  ideas: StockIdea[];
+  lastRun: StockIdeaRunSummary | null;
+  isRunning: boolean;
+  refreshesRemaining: number;
+}
+
+export interface StockIdeaTrackStat {
+  style: StockIdeaStyle;
+  openCount: number;
+  closedCount: number;
+  resolvedCount: number;
+  hits: number;
+  hitRatePercent: number | null;
+  averageReturnPercent: number | null;
+}
+
+export interface StockIdeaClosed extends StockIdea {
+  returnPercent: number | null;
+}
+
+export interface StockIdeaHistoryResponse {
+  closed: StockIdeaClosed[];
+  openCount: number;
+  stats: StockIdeaTrackStat[];
+}
+
+export interface StockAccountabilitySummary {
+  aiSpend: {
+    allTimeInr: number;
+    thisMonthInr: number;
+    runCount: number;
+    ideaCount: number;
+    costPerIdeaInr: number | null;
+  };
+  taken: {
+    count: number;
+    realisedInr: number;
+    unrealisedInr: number;
+    pnlInr: number;
+    roiPercent: number | null;
+  };
+  paper: {
+    label: 'hypothetical';
+    budgetPerIdeaInr: number;
+    ideaCount: number;
+    pnlInr: number;
+  };
+}
+
+export interface StockWatchlistEntry {
+  symbol: string;
+  addedAt: string;
+}

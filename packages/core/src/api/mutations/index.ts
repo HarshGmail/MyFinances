@@ -14,6 +14,7 @@ export * from './profile';
 export * from './recurring-deposits';
 export * from './signup';
 export * from './stocks';
+export * from './stockIdeas';
 export * from './userGoals';
 export * from './deleteAll';
 export * from './emailIntegration';

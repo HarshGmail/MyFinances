@@ -37,6 +37,7 @@ import {
 import { requestLogger, blockDemoMutations, errorHandler } from './middleware';
 import { parseJsonBody, parseUrlEncodedBody } from './middleware/bodyParsers';
 import { ensureSecurityIndexes } from './indexes';
+import { startIdeaScheduler } from './services/stockIdeas/ideaScheduler';
 import logger from './utils/logger';
 
 const app = express();
@@ -140,6 +141,9 @@ const USER_SCOPED_COLLECTIONS = [
   'creditCardStatements',
   'creditCardTransactions',
   'creditCardAlerts',
+  'stockWatchlists',
+  'stockIdeas',
+  'ideaRuns',
 ];
 
 const ENCRYPTION_KEY_PATTERN = /^[0-9a-f]{64}$/i;
@@ -204,10 +208,23 @@ async function startServer() {
 
     await database.getDb().collection('goldRatesCache').createIndex({ date: 1 });
 
+    await database
+      .getDb()
+      .collection('stockWatchlists')
+      .createIndex({ userId: 1 }, { unique: true });
+
+    await database
+      .getDb()
+      .collection('stockIdeas')
+      .createIndex({ userId: 1, status: 1, symbol: 1, style: 1 });
+
+    await database.getDb().collection('ideaRuns').createIndex({ userId: 1, startedAt: -1 });
+
     // Start the server
     app.listen(port, '0.0.0.0', () => {
       logger.info(`Server running at http://localhost:${port}`);
       if (swaggerUiEnabled) logger.info(`Swagger docs at http://localhost:${port}/api-docs`);
+      startIdeaScheduler();
     });
   } catch (error) {
     logger.error({ err: error }, 'Failed to start server');

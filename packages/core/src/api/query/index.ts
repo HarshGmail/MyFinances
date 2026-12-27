@@ -11,6 +11,7 @@ export * from './mutual-funds';
 export * from './profile';
 export * from './recurring-deposits';
 export * from './stocks';
+export * from './stockIdeas';
 export * from './userGoals';
 export * from './capitalGains';
 export * from './emailIntegration';

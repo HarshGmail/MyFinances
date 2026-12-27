@@ -1,9 +1,11 @@
 import { Request, Response } from 'express';
 import { ipKeyGenerator, rateLimit, Options } from 'express-rate-limit';
+import type { AuthRequest } from './jwt';
 
 const MINUTE_MS = 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * MINUTE_MS;
 const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 const CLOUDFLARE_CLIENT_IP_HEADER = 'cf-connecting-ip';
 const UNKNOWN_CLIENT = 'unknown-client';
 
@@ -77,5 +79,17 @@ export const ingestTokenExchangeLimiter = perIpLimiter({
 });
 
 export const ingestLimiter = perIpLimiter({ windowMs: FIFTEEN_MINUTES_MS, limit: 100 });
+
+function perUserLimiter(settings: LimiterSettings) {
+  return rateLimit({
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => (req as AuthRequest).user?.userId ?? clientIpKey(req),
+    handler: respondRateLimited,
+    ...settings,
+  });
+}
+
+export const stockIdeaRefreshLimiter = perUserLimiter({ windowMs: DAY_MS, limit: 3 });
 
 export const webhookLimiter = perIpLimiter({ windowMs: FIFTEEN_MINUTES_MS, limit: 300 });

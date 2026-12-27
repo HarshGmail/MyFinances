@@ -12,8 +12,17 @@ import {
   deleteAllUserStockTransactions,
   getStocksPortfolio,
   getStockPrices,
+  getStockWatchlist,
+  saveStockWatchlist,
+  getStockIdeas,
+  getStockIdeaHistory,
+  getStockIdeaAccountability,
+  refreshStockIdeas,
+  linkIdeaTransaction,
+  unlinkIdeaTransaction,
 } from '../controllers';
 import { authenticateToken } from '../middleware';
+import { stockIdeaRefreshLimiter } from '../middleware/rateLimits';
 
 const router = Router();
 router.use(authenticateToken);
@@ -46,6 +55,17 @@ router.get('/portfolio', getStocksPortfolio);
 
 // GET /stocks/prices?symbol=X&symbol=Y - Fetch current prices for specific stocks
 router.get('/prices', getStockPrices);
+
+router.get('/watchlist', getStockWatchlist);
+router.put('/watchlist', saveStockWatchlist);
+
+// GET /stocks/ideas?style=swing|longTerm - open stock ideas for the signed-in user
+router.get('/ideas', getStockIdeas);
+router.get('/ideas/history', getStockIdeaHistory);
+router.get('/ideas/accountability', getStockIdeaAccountability);
+router.post('/ideas/refresh', stockIdeaRefreshLimiter, refreshStockIdeas);
+router.post('/ideas/:id/taken', linkIdeaTransaction);
+router.delete('/ideas/:id/taken/:transactionId', unlinkIdeaTransaction);
 
 router.delete('/transaction/:id', deleteStockTransaction);
 router.delete('/all', deleteAllUserStockTransactions);

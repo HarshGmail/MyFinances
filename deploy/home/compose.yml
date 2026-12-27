@@ -9,6 +9,7 @@ services:
       NODE_ENV: production
       PORT: "5000"
       PDF_PARSING_SERVICE_URL: http://pdf-parsing:8080
+      IDEAS_SCHEDULER: "on"
     ports:
       - "127.0.0.1:5000:5000"
     depends_on:
