@@ -1,4 +1,11 @@
-import type { StockIdeaAction, StockIdeaStatus, StockIdeaStyle } from '@myfinances/core/types';
+import type {
+  StockIdeaAction,
+  StockIdeaStatus,
+  StockIdeaStyle,
+  StockPriceTriggerAction,
+  StockPriceTriggerDirection,
+  StockPriceTriggerStatus,
+} from '@myfinances/core/types';
 
 export const STOCK_IDEA_STYLE_LABELS: Record<StockIdeaStyle, string> = {
   swing: 'Swing',
@@ -38,6 +45,37 @@ export const LOSS_TEXT_CLASSNAME = 'text-red-600 dark:text-red-400';
 export const WATCHLIST_MAX_SYMBOLS = 100;
 export const WATCHLIST_SEARCH_MIN_LENGTH = 3;
 export const RECENT_TRANSACTION_LIMIT = 10;
+
+export const IDEA_TARGET_TRIGGER_NOTE = 'Idea target';
+export const IDEA_STOP_TRIGGER_NOTE = 'Idea stop';
+export const TRIGGERS_NOTE_TEXT =
+  'Ved sends an alert when a price crosses your level and repeats it until you acknowledge.';
+export const EMPTY_TRIGGERS_TEXT = 'No price triggers set. Add one from an idea or a stock page.';
+export const TRIGGERS_LOAD_ERROR_TEXT = 'Price triggers are unavailable right now.';
+export const TRIGGER_CREATED_TEXT = 'Price trigger set';
+export const TRIGGER_CREATE_FAILED_TEXT = 'Could not set the price trigger.';
+export const TRIGGER_CANCELLED_TEXT = 'Price trigger cancelled';
+export const TRIGGER_CANCEL_FAILED_TEXT = 'Could not cancel the price trigger.';
+export const TRIGGER_ACK_FAILED_TEXT = 'Could not acknowledge the price trigger.';
+export const TRIGGER_PRICE_INVALID_TEXT = 'Enter a price above zero.';
+export const TRIGGER_NOTE_MAX_LENGTH = 200;
+
+export const TRIGGER_DIRECTION_LABELS: Record<StockPriceTriggerDirection, string> = {
+  above: 'Above',
+  below: 'Below',
+};
+
+export const TRIGGER_DIRECTIONS: StockPriceTriggerDirection[] = ['above', 'below'];
+
+export const TRIGGER_ACTIONS: StockPriceTriggerAction[] = ['ALERT', 'BUY', 'SELL'];
+export const DEFAULT_TRIGGER_ACTION: StockPriceTriggerAction = 'ALERT';
+export const DEFAULT_TRIGGER_DIRECTION: StockPriceTriggerDirection = 'above';
+
+export const LIVE_TRIGGER_STATUSES: ReadonlyArray<StockPriceTriggerStatus> = ['armed', 'firing'];
+export const TRIGGER_STATUS_LABELS: Record<'armed' | 'firing', string> = {
+  armed: 'Armed',
+  firing: 'Firing',
+};
 
 export const PAPER_BUDGET_LABEL = 'Hypothetical';
 export const RECENT_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;

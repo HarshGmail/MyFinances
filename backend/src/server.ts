@@ -144,6 +144,7 @@ const USER_SCOPED_COLLECTIONS = [
   'stockWatchlists',
   'stockIdeas',
   'ideaRuns',
+  'priceTriggers',
 ];
 
 const ENCRYPTION_KEY_PATTERN = /^[0-9a-f]{64}$/i;
@@ -219,6 +220,11 @@ async function startServer() {
       .createIndex({ userId: 1, status: 1, symbol: 1, style: 1 });
 
     await database.getDb().collection('ideaRuns').createIndex({ userId: 1, startedAt: -1 });
+
+    await database
+      .getDb()
+      .collection('priceTriggers')
+      .createIndex({ userId: 1, status: 1, symbol: 1 });
 
     // Start the server
     app.listen(port, '0.0.0.0', () => {

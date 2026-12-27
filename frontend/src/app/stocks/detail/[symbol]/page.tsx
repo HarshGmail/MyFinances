@@ -7,6 +7,7 @@ import {
 } from '@myfinances/core/api/query/stocks';
 import CompanySearchBar from './CompanySearchBar';
 import CompanyHeader from './CompanyHeader';
+import PriceTriggerDialog from './PriceTriggerDialog';
 import SnapshotVerdict from './SnapshotVerdict';
 import FundamentalsGrid from './FundamentalsGrid';
 import StockNotFound from './StockNotFound';
@@ -77,6 +78,10 @@ export default function StockDetailPage() {
         changePct={financials?.price?.regularMarketChangePercent}
         isLoading={isFinancialsLoading}
       />
+
+      <div className="flex justify-end">
+        <PriceTriggerDialog symbol={symbol} currentPrice={financials?.price?.regularMarketPrice} />
+      </div>
 
       <PriceChart symbol={symbol} />
 

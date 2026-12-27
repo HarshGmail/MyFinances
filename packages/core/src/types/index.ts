@@ -1217,3 +1217,35 @@ export interface StockWatchlistEntry {
   symbol: string;
   addedAt: string;
 }
+
+export type StockPriceTriggerStatus = 'armed' | 'firing' | 'acknowledged' | 'cancelled';
+export type StockPriceTriggerDirection = 'above' | 'below';
+export type StockPriceTriggerAction = 'BUY' | 'SELL' | 'ALERT';
+
+export interface StockPriceTrigger {
+  id: string;
+  symbol: string;
+  direction: StockPriceTriggerDirection;
+  price: number;
+  action: StockPriceTriggerAction;
+  note: string;
+  status: StockPriceTriggerStatus;
+  repeatEveryMinutes: number;
+  maxRepeats: number;
+  repeatCount: number;
+  createdAt: string;
+  firedAt: string | null;
+  firedPrice: number | null;
+  acknowledgedAt: string | null;
+  lastNotifiedAt: string | null;
+}
+
+export interface StockPriceTriggerInput {
+  symbol: string;
+  direction: StockPriceTriggerDirection;
+  price: number;
+  action?: StockPriceTriggerAction;
+  note?: string;
+  repeatEveryMinutes?: number;
+  maxRepeats?: number;
+}

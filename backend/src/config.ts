@@ -59,6 +59,7 @@ interface Config {
   IDEAS_PRICE_INPUT_PER_MTOK_USD: number;
   IDEAS_PRICE_OUTPUT_PER_MTOK_USD: number;
   USD_INR: number;
+  API_PUBLIC_URL: string;
 
   ENABLE_SWAGGER_UI: boolean;
 }
@@ -104,6 +105,7 @@ const config: Config = {
     process.env.IDEAS_PRICE_OUTPUT_PER_MTOK_USD || '0.50'
   ),
   USD_INR: parseFloat(process.env.USD_INR || '85'),
+  API_PUBLIC_URL: process.env.API_PUBLIC_URL || 'https://api.my-finances.site',
   ENABLE_SWAGGER_UI: process.env.ENABLE_SWAGGER_UI === 'true',
 };
 

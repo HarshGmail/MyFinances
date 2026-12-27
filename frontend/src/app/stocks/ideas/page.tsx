@@ -4,6 +4,7 @@ import { useStockIdeasQuery } from '@myfinances/core/api/query/stockIdeas';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AccountabilityCard } from './AccountabilityCard';
 import { IdeasList } from './IdeasList';
+import { PriceTriggers } from './PriceTriggers';
 import { RefreshPanel } from './RefreshPanel';
 import { TrackRecord } from './TrackRecord';
 import { WatchlistManager } from './WatchlistManager';
@@ -50,6 +51,7 @@ export default function StockIdeasPage() {
         ))}
       </Tabs>
 
+      <PriceTriggers />
       <WatchlistManager />
       <TrackRecord />
       <AccountabilityCard />

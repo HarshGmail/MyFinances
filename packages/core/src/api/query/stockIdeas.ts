@@ -5,6 +5,7 @@ import {
   StockIdeaHistoryResponse,
   StockIdeaStyle,
   StockIdeasResponse,
+  StockPriceTrigger,
   StockWatchlistEntry,
 } from '../../types';
 
@@ -12,8 +13,10 @@ export const STOCK_WATCHLIST_QUERY_KEY = ['stock-watchlist'] as const;
 export const STOCK_IDEAS_QUERY_KEY = ['stock-ideas'] as const;
 export const STOCK_IDEA_HISTORY_QUERY_KEY = ['stock-idea-history'] as const;
 export const STOCK_IDEA_ACCOUNTABILITY_QUERY_KEY = ['stock-idea-accountability'] as const;
+export const STOCK_TRIGGERS_QUERY_KEY = ['stock-triggers'] as const;
 
 const RUNNING_POLL_MS = 5000;
+const FIRING_TRIGGER_POLL_MS = 15 * 1000;
 
 export function useStockWatchlistQuery() {
   return useQuery<StockWatchlistEntry[]>({
@@ -47,6 +50,21 @@ export function useStockIdeaHistoryQuery() {
       return response.data;
     },
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useStockTriggersQuery() {
+  return useQuery<StockPriceTrigger[]>({
+    queryKey: STOCK_TRIGGERS_QUERY_KEY,
+    queryFn: async () => {
+      const response = await apiRequest({ endpoint: '/stocks/triggers', method: 'GET' });
+      return response.data;
+    },
+    staleTime: 60 * 1000,
+    refetchInterval: (query) =>
+      query.state.data?.some((trigger) => trigger.status === 'firing')
+        ? FIRING_TRIGGER_POLL_MS
+        : false,
   });
 }
 

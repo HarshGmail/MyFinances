@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { BulletList, NewsLinks } from './IdeaDetails';
 import { IdeaChart } from './IdeaChart';
 import { IdeaLevels } from './IdeaLevels';
+import { IdeaTriggerButtons } from './IdeaTriggerButtons';
 import { TakenDialog } from './TakenDialog';
 import { actionBadgeClassName, formatDayLabel, formatRupee } from './ideaFormat';
 import { COMPUTED_LEVELS_NOTE } from './ideaConstants';
@@ -62,6 +63,8 @@ export function IdeaCard({ idea, currentPrice }: IdeaCardProps) {
         <p className="text-xs text-muted-foreground">
           Issued {formatDayLabel(idea.issuedAt)} at {formatRupee(idea.priceAtIssue)}
         </p>
+
+        <IdeaTriggerButtons idea={idea} />
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <Button variant="outline" size="sm" onClick={() => setIsTakeDialogOpen(true)}>

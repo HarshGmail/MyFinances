@@ -486,6 +486,85 @@
         }
       }
     },
+    "/api/stocks/triggers": {
+      "get": {
+        "tags": ["Stocks"],
+        "summary": "Price triggers for the authenticated user (not cancelled)",
+        "responses": {
+          "200": { "description": "Triggers, newest first" },
+          "401": { "description": "Authentication required" }
+        }
+      },
+      "post": {
+        "tags": ["Stocks"],
+        "summary": "Create a price trigger that repeats until acknowledged",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["symbol", "direction", "price"],
+                "properties": {
+                  "symbol": { "type": "string" },
+                  "direction": { "type": "string", "enum": ["above", "below"] },
+                  "price": { "type": "number" },
+                  "action": { "type": "string", "enum": ["BUY", "SELL", "ALERT"] },
+                  "note": { "type": "string" },
+                  "repeatEveryMinutes": { "type": "integer", "minimum": 1, "maximum": 60 },
+                  "maxRepeats": { "type": "integer", "minimum": 0, "maximum": 100 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Trigger armed" },
+          "400": { "description": "Invalid trigger" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/stocks/triggers/{id}": {
+      "patch": {
+        "tags": ["Stocks"],
+        "summary": "Edit an armed price trigger",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Trigger updated" },
+          "400": { "description": "Invalid update" },
+          "404": { "description": "Trigger not found" },
+          "409": { "description": "Trigger is no longer armed" }
+        }
+      },
+      "delete": {
+        "tags": ["Stocks"],
+        "summary": "Cancel an armed or firing price trigger",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Trigger cancelled" },
+          "404": { "description": "Active trigger not found" }
+        }
+      }
+    },
+    "/api/stocks/triggers/{id}/ack": {
+      "post": {
+        "tags": ["Stocks"],
+        "summary": "Acknowledge a firing price trigger so it stops repeating",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Acknowledged (or already acknowledged)" },
+          "404": { "description": "Trigger not found" },
+          "409": { "description": "Trigger has not fired" }
+        }
+      }
+    },
     "/api/stocks/nse-quote": {
       "get": {
         "tags": ["Stocks"],

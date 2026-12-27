@@ -269,6 +269,20 @@ export class StocksService {
     }
   }
 
+  static async fetchBatchPrices(symbols: string[]): Promise<Record<string, number | null>> {
+    const yfSymbols = symbols.map(toYahooSymbol);
+    try {
+      const quotes = await yahooFinance.quote(yfSymbols, { return: 'array' });
+      const bySymbol = new Map(quotes.map((quote) => [quote.symbol, quote.regularMarketPrice]));
+      return Object.fromEntries(
+        symbols.map((symbol) => [symbol, bySymbol.get(toYahooSymbol(symbol)) ?? null])
+      );
+    } catch (err) {
+      logger.warn({ err, count: symbols.length }, 'Yahoo batch quote failed');
+      return Object.fromEntries(symbols.map((symbol) => [symbol, null]));
+    }
+  }
+
   static async fetchCurrentPrices(symbols: string[]): Promise<Record<string, number | null>> {
     const quotes = await this.fetchNSEQuotes(symbols);
     return Object.fromEntries(

@@ -9,6 +9,8 @@ const PRECACHED_URLS = [OFFLINE_URL, '/icons/icon-192.png'];
 const CACHEABLE_ASSET_PREFIXES = ['/_next/static/', '/icons/'];
 const CACHEABLE_ASSET_DESTINATIONS = ['style', 'script', 'font', 'image'];
 
+const ACK_ACTION = 'ack';
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -81,13 +83,26 @@ self.addEventListener('push', (event) => {
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       tag: payload.tag,
-      data: { url: payload.url || '/home' },
+      requireInteraction: payload.requireInteraction === true,
+      actions: Array.isArray(payload.actions) ? payload.actions : [],
+      data: {
+        url: payload.url || '/home',
+        ackUrl: payload.ackUrl,
+        triggerId: payload.triggerId,
+      },
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const { ackUrl } = event.notification.data || {};
+
+  if (event.action === ACK_ACTION && ackUrl) {
+    event.waitUntil(fetch(ackUrl, { method: 'POST', credentials: 'include' }));
+    return;
+  }
+
   const targetUrl = new URL(event.notification.data?.url || '/home', self.location.origin).href;
 
   event.waitUntil(
