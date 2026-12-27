@@ -7,6 +7,8 @@ import { apiRequest } from '@myfinances/core/api/client';
 import { useSession } from './session';
 
 const GRANTED = 'granted';
+const PRICE_ALERTS_CHANNEL_ID = 'price-alerts';
+const PRICE_ALERTS_CHANNEL_NAME = 'Price alerts';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -31,11 +33,32 @@ async function obtainExpoPushToken(): Promise<string | null> {
   return data;
 }
 
+async function ensurePriceAlertsChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(PRICE_ALERTS_CHANNEL_ID, {
+    name: PRICE_ALERTS_CHANNEL_NAME,
+    importance: Notifications.AndroidImportance.MAX,
+  });
+}
+
+function triggerIdOf(response: Notifications.NotificationResponse): string | null {
+  const triggerId = response.notification.request.content.data?.triggerId;
+  return typeof triggerId === 'string' ? triggerId : null;
+}
+
 export function usePushRegistration() {
   const token = useSession((state) => state.token);
 
   useEffect(() => {
     if (!token) return;
+    ensurePriceAlertsChannel().catch(() => undefined);
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const triggerId = triggerIdOf(response);
+      if (!triggerId) return;
+      apiRequest({ endpoint: `/stocks/triggers/${triggerId}/ack`, method: 'POST' }).catch(
+        () => undefined
+      );
+    });
     obtainExpoPushToken()
       .then((pushToken) =>
         pushToken
@@ -47,5 +70,6 @@ export function usePushRegistration() {
           : null
       )
       .catch(() => undefined);
+    return () => subscription.remove();
   }, [token]);
 }
