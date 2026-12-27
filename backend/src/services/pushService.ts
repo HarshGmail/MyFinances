@@ -10,10 +10,17 @@ const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const EXPO_PUSH_TIMEOUT_MS = 10_000;
 const EXPO_DEVICE_NOT_REGISTERED = 'DeviceNotRegistered';
 const GONE_STATUS_CODES = [404, 410];
+const PRICE_ALERT_CHANNEL_ID = 'price-alerts';
+const URGENT_WEB_PUSH_OPTIONS = { urgency: 'high' as const, TTL: 60 * 60 };
 
 export interface PushSubscriptionRecord {
   endpoint: string;
   keys: { p256dh: string; auth: string };
+}
+
+export interface PushAction {
+  action: string;
+  title: string;
 }
 
 export interface PushPayload {
@@ -21,6 +28,11 @@ export interface PushPayload {
   body: string;
   url?: string;
   tag?: string;
+  urgent?: boolean;
+  requireInteraction?: boolean;
+  actions?: PushAction[];
+  triggerId?: string;
+  ackUrl?: string;
 }
 
 let isConfigured = false;
@@ -94,8 +106,9 @@ async function sendExpoPush(userId: string, payload: PushPayload): Promise<numbe
     to: record.token,
     title: payload.title,
     body: payload.body,
-    data: { url: payload.url },
+    data: { url: payload.url, triggerId: payload.triggerId, ackUrl: payload.ackUrl },
     sound: 'default',
+    ...(payload.urgent ? { priority: 'high', channelId: PRICE_ALERT_CHANNEL_ID } : {}),
   }));
 
   try {
@@ -142,7 +155,8 @@ async function sendWebPush(userId: string, payload: PushPayload): Promise<number
             endpoint: record.endpoint,
             keys: { p256dh: record.keys.p256dh, auth: record.keys.auth },
           },
-          serialised
+          serialised,
+          payload.urgent ? URGENT_WEB_PUSH_OPTIONS : undefined
         );
         delivered += 1;
       } catch (err) {

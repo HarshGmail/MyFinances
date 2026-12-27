@@ -10,7 +10,7 @@ export function normalizeTicker(raw: string): string {
   return raw.trim().toUpperCase().replace(EXCHANGE_SUFFIX_PATTERN, '');
 }
 
-const tickerSchema = z
+export const tickerSchema = z
   .string()
   .trim()
   .min(1)

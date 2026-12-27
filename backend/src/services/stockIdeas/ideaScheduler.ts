@@ -5,6 +5,7 @@ import logger from '../../utils/logger';
 import { runIdeasForUser } from './ideaRunner';
 import { evaluateOpenIdeas } from './ideaTracker';
 import { nextWeekdayRunAt } from './nseClock';
+import { startPriceTriggerChecker } from './priceTriggerChecker';
 
 export const IDEAS_RUN_HOUR = 16;
 export const IDEAS_RUN_MINUTE = 15;
@@ -56,4 +57,5 @@ export function startIdeaScheduler(): void {
     return;
   }
   scheduleNextDailyJob();
+  startPriceTriggerChecker();
 }

@@ -20,6 +20,11 @@ import {
   refreshStockIdeas,
   linkIdeaTransaction,
   unlinkIdeaTransaction,
+  listPriceTriggers,
+  createPriceTrigger,
+  updatePriceTrigger,
+  cancelPriceTrigger,
+  acknowledgePriceTrigger,
 } from '../controllers';
 import { authenticateToken } from '../middleware';
 import { stockIdeaRefreshLimiter } from '../middleware/rateLimits';
@@ -66,6 +71,12 @@ router.get('/ideas/accountability', getStockIdeaAccountability);
 router.post('/ideas/refresh', stockIdeaRefreshLimiter, refreshStockIdeas);
 router.post('/ideas/:id/taken', linkIdeaTransaction);
 router.delete('/ideas/:id/taken/:transactionId', unlinkIdeaTransaction);
+
+router.get('/triggers', listPriceTriggers);
+router.post('/triggers', createPriceTrigger);
+router.patch('/triggers/:id', updatePriceTrigger);
+router.delete('/triggers/:id', cancelPriceTrigger);
+router.post('/triggers/:id/ack', acknowledgePriceTrigger);
 
 router.delete('/transaction/:id', deleteStockTransaction);
 router.delete('/all', deleteAllUserStockTransactions);
