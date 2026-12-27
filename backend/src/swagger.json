@@ -412,7 +412,9 @@
         "tags": ["Stocks"],
         "summary": "Closed stock ideas and track record statistics per style",
         "responses": {
-          "200": { "description": "Closed ideas, open count and per-style hit rate and average return" },
+          "200": {
+            "description": "Closed ideas, open count and per-style hit rate and average return"
+          },
           "401": { "description": "Authentication required" }
         }
       }
@@ -471,7 +473,12 @@
         "summary": "Unlink a stock transaction from an idea",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "transactionId", "in": "path", "required": true, "schema": { "type": "string" } }
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
         ],
         "responses": {
           "200": { "description": "Transaction unlinked" },
