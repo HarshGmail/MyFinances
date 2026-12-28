@@ -5,6 +5,7 @@ import { DailyClose } from './tradeLevels';
 export type NiftySeries = DailyClose[];
 
 export const NIFTY_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
+export const NIFTY_FETCH_TIMEOUT_MS = 10 * 1000;
 
 const PERCENT = 100;
 
@@ -40,6 +41,14 @@ interface CachedSeries {
   fetchedAt: number;
 }
 
+export function resolveNullAfter<T>(work: Promise<T | null>, timeoutMs: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  return Promise.race([work.catch(() => null), timeout]).finally(() => clearTimeout(timer));
+}
+
 function sortedByDate(closes: DailyClose[]): NiftySeries {
   return [...closes].sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -72,7 +81,8 @@ export function createNiftySeriesLoader(
 }
 
 export const loadNiftySeries = createNiftySeriesLoader({
-  fetchCloses: () => StocksService.fetchNifty50DailyCloses(),
+  fetchCloses: () =>
+    resolveNullAfter(StocksService.fetchNifty50DailyCloses(), NIFTY_FETCH_TIMEOUT_MS),
   now: () => Date.now(),
   ttlMs: NIFTY_CACHE_TTL_MS,
 });

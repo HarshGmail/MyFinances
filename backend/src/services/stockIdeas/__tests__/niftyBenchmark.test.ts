@@ -6,6 +6,7 @@ import {
   createNiftySeriesLoader,
   NiftySeries,
   niftyReturnPercent,
+  resolveNullAfter,
 } from '../niftyBenchmark';
 import { DEFAULT_TRADING_COST_SETTINGS } from '../tradingCosts';
 
@@ -162,5 +163,24 @@ describe('createNiftySeriesLoader', () => {
     await load();
     now = TTL_MS + 1;
     expect(await load()).toEqual(SERIES);
+  });
+});
+
+describe('resolveNullAfter', () => {
+  it('passes through a result that arrives in time', async () => {
+    await expect(resolveNullAfter(Promise.resolve([1]), 50)).resolves.toEqual([1]);
+  });
+
+  it('gives null when the work hangs past the timeout', async () => {
+    vi.useFakeTimers();
+    const hanging = new Promise<number[] | null>(() => undefined);
+    const result = resolveNullAfter(hanging, 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(result).resolves.toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('gives null when the work rejects', async () => {
+    await expect(resolveNullAfter(Promise.reject(new Error('down')), 50)).resolves.toBeNull();
   });
 });
