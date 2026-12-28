@@ -1,4 +1,16 @@
 import dotenv from 'dotenv';
+import {
+  DEFAULT_BROKERAGE_FLAT_INR,
+  DEFAULT_BROKERAGE_PERCENT,
+  DEFAULT_DP_CHARGE_INR,
+  DEFAULT_PAPER_POSITION_INR,
+} from './services/stockIdeas/tradingCosts';
+
+function numberFromEnv(name: string, fallback: number, { allowZero }: { allowZero: boolean }) {
+  const parsed = parseFloat(process.env[name] ?? '');
+  const isValid = Number.isFinite(parsed) && (allowZero ? parsed >= 0 : parsed > 0);
+  return isValid ? parsed : fallback;
+}
 
 dotenv.config();
 
@@ -59,6 +71,10 @@ interface Config {
   IDEAS_PRICE_INPUT_PER_MTOK_USD: number;
   IDEAS_PRICE_OUTPUT_PER_MTOK_USD: number;
   USD_INR: number;
+  IDEAS_PAPER_POSITION_INR: number;
+  TRADE_DP_CHARGE_INR: number;
+  TRADE_BROKERAGE_FLAT_INR: number;
+  TRADE_BROKERAGE_PERCENT: number;
   API_PUBLIC_URL: string;
 
   ENABLE_SWAGGER_UI: boolean;
@@ -105,6 +121,18 @@ const config: Config = {
     process.env.IDEAS_PRICE_OUTPUT_PER_MTOK_USD || '0.50'
   ),
   USD_INR: parseFloat(process.env.USD_INR || '85'),
+  IDEAS_PAPER_POSITION_INR: numberFromEnv('IDEAS_PAPER_POSITION_INR', DEFAULT_PAPER_POSITION_INR, {
+    allowZero: false,
+  }),
+  TRADE_DP_CHARGE_INR: numberFromEnv('TRADE_DP_CHARGE_INR', DEFAULT_DP_CHARGE_INR, {
+    allowZero: true,
+  }),
+  TRADE_BROKERAGE_FLAT_INR: numberFromEnv('TRADE_BROKERAGE_FLAT_INR', DEFAULT_BROKERAGE_FLAT_INR, {
+    allowZero: true,
+  }),
+  TRADE_BROKERAGE_PERCENT: numberFromEnv('TRADE_BROKERAGE_PERCENT', DEFAULT_BROKERAGE_PERCENT, {
+    allowZero: true,
+  }),
   API_PUBLIC_URL: process.env.API_PUBLIC_URL || 'https://api.my-finances.site',
   ENABLE_SWAGGER_UI: process.env.ENABLE_SWAGGER_UI === 'true',
 };

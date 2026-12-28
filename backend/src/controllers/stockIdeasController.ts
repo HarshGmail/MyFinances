@@ -15,7 +15,10 @@ import { StocksService } from '../services/stocksService';
 import { summariseAccountability } from '../services/stockIdeas/ideaAccountability';
 import { submitExternalIdea, UnresolvedSymbolError } from '../services/stockIdeas/externalIdea';
 import { executeIdeaRun, hasActiveRun, startIdeaRun } from '../services/stockIdeas/ideaRunner';
-import { istMonthStart } from '../services/stockIdeas/nseClock';
+import { tradingCostSettingsFromConfig } from '../services/stockIdeas/costSettings';
+import { ideaBenchmarkFields } from '../services/stockIdeas/ideaBenchmark';
+import { istDateString, istMonthStart } from '../services/stockIdeas/nseClock';
+import { loadNiftySeries } from '../services/stockIdeas/niftyBenchmark';
 import {
   summariseTrackRecord,
   TrackRecordRow,
@@ -44,6 +47,11 @@ function requireUserId(req: Request, res: Response): ObjectId | null {
     return null;
   }
   return new ObjectId(user.userId);
+}
+
+function closedOnOf(idea: StockIdeaDoc): string | null {
+  if (idea.closedOn) return idea.closedOn;
+  return idea.closedAt ? istDateString(idea.closedAt) : null;
 }
 
 function rewardRiskOf(idea: StockIdeaDoc): number | null {
@@ -256,12 +264,24 @@ export async function getStockIdeaHistory(req: Request, res: Response) {
       .find({ userId, status: { $ne: 'replaced' } })
       .sort({ closedAt: -1, issuedAt: -1 })
       .toArray()) as unknown as StockIdeaDoc[];
+    const nifty = await loadNiftySeries();
+    const benchmarkFor = (idea: StockIdeaDoc) =>
+      ideaBenchmarkFields(
+        { ...idea, closedOn: closedOnOf(idea) },
+        {
+          nifty,
+          settings: tradingCostSettingsFromConfig(),
+          todayOn: istDateString(new Date()),
+          currentPrice: null,
+        }
+      );
     const rows: TrackRecordRow[] = ideas.map((idea) => ({
       style: idea.style,
       action: idea.action,
       status: idea.status,
       priceAtIssue: idea.priceAtIssue,
       closePrice: idea.closePrice,
+      ...benchmarkFor(idea),
     }));
     const closed = ideas
       .filter((idea) => CLOSED_IDEA_STATUSES.has(idea.status))
@@ -269,6 +289,7 @@ export async function getStockIdeaHistory(req: Request, res: Response) {
       .map((idea) => ({
         ...ideaView(idea, []),
         returnPercent: signedReturnPercent(idea.action, idea.priceAtIssue, idea.closePrice),
+        ...benchmarkFor(idea),
       }));
 
     res.status(200).json({
@@ -311,6 +332,8 @@ export async function getStockIdeaAccountability(req: Request, res: Response) {
       ? await StocksService.fetchCurrentPrices(priceSymbols)
       : {};
 
+    const nifty = await loadNiftySeries();
+
     const summary = summariseAccountability({
       now,
       monthStart: istMonthStart(now),
@@ -327,10 +350,14 @@ export async function getStockIdeaAccountability(req: Request, res: Response) {
         status: idea.status,
         priceAtIssue: idea.priceAtIssue,
         closePrice: idea.closePrice,
+        issuedOn: idea.issuedOn,
+        closedOn: closedOnOf(idea),
         takenTransactionIds: idea.takenTransactionIds,
       })),
       transactions,
       currentPrices,
+      nifty,
+      costSettings: tradingCostSettingsFromConfig(),
     });
     res.status(200).json({ success: true, data: summary });
   } catch (error) {

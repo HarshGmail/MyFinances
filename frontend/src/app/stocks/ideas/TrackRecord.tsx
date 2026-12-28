@@ -17,6 +17,7 @@ import { MobileDataCard, MobileDataMetric } from '@/components/custom/MobileData
 import { IdeaStatBlock } from './IdeaStatBlock';
 import {
   actionBadgeClassName,
+  formatBeatNifty,
   formatDayLabel,
   formatHitRate,
   formatSignedPercentOr,
@@ -46,6 +47,22 @@ function StyleStatsCard({ stat }: { stat: StockIdeaTrackStat }) {
             value={formatSignedPercentOr(stat.averageReturnPercent, NO_VALUE_TEXT)}
             valueClassName={returnTextClassName(stat.averageReturnPercent)}
           />
+          <IdeaStatBlock
+            label="After costs"
+            value={formatSignedPercentOr(stat.averageNetReturnPercent, NO_VALUE_TEXT)}
+            valueClassName={returnTextClassName(stat.averageNetReturnPercent)}
+          />
+          <IdeaStatBlock
+            label="Nifty"
+            value={formatSignedPercentOr(stat.averageNiftyReturnPercent, NO_VALUE_TEXT)}
+            valueClassName={returnTextClassName(stat.averageNiftyReturnPercent)}
+          />
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <IdeaStatBlock
+            label="Beat Nifty"
+            value={formatBeatNifty(stat.beatNiftyCount, stat.benchmarkComparedCount)}
+          />
           <IdeaStatBlock label="Resolved" value={stat.resolvedCount} />
           <IdeaStatBlock label="Open" value={stat.openCount} />
         </div>
@@ -64,6 +81,19 @@ function ClosedIdeaCards({ closed }: { closed: StockIdeaClosed[] }) {
           headline={formatSignedPercentOr(idea.returnPercent, NO_VALUE_TEXT)}
           subline={CLOSED_IDEA_STATUS_LABELS[idea.status]}
         >
+          <MobileDataMetric label="Net">
+            <span className={returnTextClassName(idea.netReturnPercent)}>
+              {formatSignedPercentOr(idea.netReturnPercent, NO_VALUE_TEXT)}
+            </span>
+          </MobileDataMetric>
+          <MobileDataMetric label="Nifty">
+            {formatSignedPercentOr(idea.niftyReturnPercent, NO_VALUE_TEXT)}
+          </MobileDataMetric>
+          <MobileDataMetric label="vs Nifty">
+            <span className={returnTextClassName(idea.alphaPercent)}>
+              {formatSignedPercentOr(idea.alphaPercent, NO_VALUE_TEXT)}
+            </span>
+          </MobileDataMetric>
           <MobileDataMetric label="Style">{STOCK_IDEA_STYLE_LABELS[idea.style]}</MobileDataMetric>
           <MobileDataMetric label="Issued">{formatDayLabel(idea.issuedAt)}</MobileDataMetric>
           <MobileDataMetric label="Closed">
@@ -88,6 +118,8 @@ function ClosedIdeaTable({ closed }: { closed: StockIdeaClosed[] }) {
             <TableHead>Closed</TableHead>
             <TableHead>Status</TableHead>
             <TableHead className="text-right">Return</TableHead>
+            <TableHead className="text-right">Net</TableHead>
+            <TableHead className="text-right">vs Nifty</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -105,6 +137,12 @@ function ClosedIdeaTable({ closed }: { closed: StockIdeaClosed[] }) {
               <TableCell>{CLOSED_IDEA_STATUS_LABELS[idea.status]}</TableCell>
               <TableCell className={`text-right ${returnTextClassName(idea.returnPercent)}`}>
                 {formatSignedPercentOr(idea.returnPercent, NO_VALUE_TEXT)}
+              </TableCell>
+              <TableCell className={`text-right ${returnTextClassName(idea.netReturnPercent)}`}>
+                {formatSignedPercentOr(idea.netReturnPercent, NO_VALUE_TEXT)}
+              </TableCell>
+              <TableCell className={`text-right ${returnTextClassName(idea.alphaPercent)}`}>
+                {formatSignedPercentOr(idea.alphaPercent, NO_VALUE_TEXT)}
               </TableCell>
             </TableRow>
           ))}

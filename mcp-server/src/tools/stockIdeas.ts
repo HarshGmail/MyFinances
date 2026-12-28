@@ -92,7 +92,7 @@ export function registerStockIdeaTools(server: McpServer, client: BackendClient)
     'stock_ideas_history',
     {
       description:
-        'Closed stock ideas (target_hit, stop_hit, expired, not_triggered) from every source with the signed return percent of each, the count of open ideas, and a track record per style (hit rate and average return). Use it to judge how past ideas actually played out.',
+        'Closed stock ideas (target_hit, stop_hit, expired, not_triggered) from every source with the signed return percent of each, the count of open ideas, and a track record per style (hit rate and average return). Each closed idea also has netReturnPercent after charges and tax, and BUY or ADD ideas have niftyReturnPercent and alphaPercent against the Nifty 50 (null if unavailable). Use it to judge how past ideas actually played out.',
       inputSchema: z.object({}),
       annotations: readOnly,
     },
@@ -103,7 +103,7 @@ export function registerStockIdeaTools(server: McpServer, client: BackendClient)
     'stock_ideas_track_record',
     {
       description:
-        'Accountability for stock ideas in INR: what the built-in AI has cost (all time, this month, per idea), profit or loss on ideas the user actually took, ROI against that cost, and hypothetical paper P&L if every idea had been followed. bySource splits the results by ai, levels and each external sourceModel (hit rate, average return, taken and paper P&L), so you can see which source makes money.',
+        'Accountability for stock ideas in INR: what the built-in AI has cost (all time, this month, per idea), profit or loss on ideas the user actually took, ROI against that cost, and hypothetical paper P&L if every idea had been followed. bySource splits the results by ai, levels and each external sourceModel (hit rate, average return, taken and paper P&L), so you can see which source makes money. Returns are also net of costs: Indian delivery trading charges (brokerage, STT, stamp duty, exchange and SEBI fees, GST, DP charge) and estimated capital-gains tax (STCG 20 percent, LTCG 12.5 percent, plus cess, LTCG exemption not applied), shown as averageNetReturnPercent and taken and paper netPnlInr with chargesInr and estimatedTaxInr. Each source and taken summary is compared with simply holding the Nifty 50 (price index, no dividends): averageNiftyReturnPercent, averageAlphaPercent, beatNiftyCount out of benchmarkComparedCount (BUY and ADD ideas only), and taken niftyPnlInr and netVsNiftyInr. Nifty fields are null if the index data is unavailable. costAssumptions lists every rate and setting used.',
       inputSchema: z.object({}),
       annotations: readOnly,
     },

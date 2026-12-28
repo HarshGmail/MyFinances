@@ -14,6 +14,9 @@ tunnel connects outwards.
    dashboard's Environment tab:
    - `backend.env`: every variable of the backend service. Leave out `PORT`,
      `NODE_ENV` and `PDF_PARSING_SERVICE_URL`; `compose.yml` sets those.
+     Optional stock-idea cost settings (defaults shown in `backend/.env.example`):
+     `TRADE_BROKERAGE_FLAT_INR`, `TRADE_BROKERAGE_PERCENT`, `TRADE_DP_CHARGE_INR`
+     and `IDEAS_PAPER_POSITION_INR`.
    - `mcp.env`: `SITE_URL=https://mcp.my-finances.site` and
      `FRONTEND_URL=https://www.my-finances.site`.
 2. **Atlas.** Network Access must allow pingu's public IP. Jio's address can

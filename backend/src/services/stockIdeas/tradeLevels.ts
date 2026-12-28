@@ -6,6 +6,11 @@ export interface DailyBar {
   close: number;
 }
 
+export interface DailyClose {
+  date: string;
+  close: number;
+}
+
 export interface Pivot {
   index: number;
   date: string;

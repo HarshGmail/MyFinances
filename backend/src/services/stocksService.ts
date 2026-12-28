@@ -4,7 +4,7 @@ import { defaultStockInfoOptions } from './stockServiceHelper';
 import YahooFinance from 'yahoo-finance2';
 import { ChartResult } from '../utils/types';
 import logger from '../utils/logger';
-import { DailyBar } from './stockIdeas/tradeLevels';
+import { DailyBar, DailyClose } from './stockIdeas/tradeLevels';
 import { istDateString } from './stockIdeas/nseClock';
 import { FundamentalsProfile, NewsHeadline } from './stockIdeas/types';
 
@@ -16,6 +16,8 @@ const MS_PER_SECOND = 1000;
 const MS_PER_DAY = 24 * 60 * 60 * MS_PER_SECOND;
 const DAYS_IN_YEAR = 365;
 const NSE_SUFFIX = '.NS';
+export const NIFTY_50_YAHOO_SYMBOL = '^NSEI';
+const NIFTY_LOOKBACK_DAYS = 5 * DAYS_IN_YEAR;
 
 function toYahooSymbol(symbol: string): string {
   return symbol.endsWith(NSE_SUFFIX) ? symbol : `${symbol}${NSE_SUFFIX}`;
@@ -196,6 +198,26 @@ export class StocksService {
     }
 
     return results;
+  }
+
+  static async fetchIndexDailyCloses(
+    indexSymbol: string,
+    lookbackDays: number
+  ): Promise<DailyClose[] | null> {
+    const since = new Date(Date.now() - lookbackDays * MS_PER_DAY);
+    try {
+      const chart = await yahooFinance.chart(indexSymbol, { period1: since, interval: '1d' });
+      return chart.quotes.flatMap((quote) =>
+        quote.close == null ? [] : [{ date: istDateString(quote.date), close: quote.close }]
+      );
+    } catch (err) {
+      logger.warn({ err, symbol: indexSymbol }, 'Yahoo index daily closes failed');
+      return null;
+    }
+  }
+
+  static fetchNifty50DailyCloses(): Promise<DailyClose[] | null> {
+    return this.fetchIndexDailyCloses(NIFTY_50_YAHOO_SYMBOL, NIFTY_LOOKBACK_DAYS);
   }
 
   static async fetchDailyBars(symbol: string): Promise<DailyBar[] | null> {
