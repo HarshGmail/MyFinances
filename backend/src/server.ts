@@ -8,6 +8,7 @@ import swaggerUi from 'swagger-ui-express';
 import * as fs from 'fs';
 import * as path from 'path';
 import database from './database';
+import { isIndexConflictError } from './utils/mongoErrors';
 import {
   authRoutes,
   verifyRoutes,
@@ -141,11 +142,25 @@ const USER_SCOPED_COLLECTIONS = [
   'creditCardStatements',
   'creditCardTransactions',
   'creditCardAlerts',
-  'stockWatchlists',
   'stockIdeas',
   'ideaRuns',
   'priceTriggers',
 ];
+
+const UNIQUE_USER_INDEX_SPEC = { userId: 1 } as const;
+const DEFAULT_USER_INDEX_NAME = 'userId_1';
+
+async function ensureUniqueUserIndex(collectionName: string) {
+  const collection = database.getDb().collection(collectionName);
+  try {
+    await collection.createIndex(UNIQUE_USER_INDEX_SPEC, { unique: true });
+  } catch (error) {
+    if (!isIndexConflictError(error)) throw error;
+    logger.warn({ collectionName }, 'Replacing non-unique userId index with a unique one');
+    await collection.dropIndex(DEFAULT_USER_INDEX_NAME);
+    await collection.createIndex(UNIQUE_USER_INDEX_SPEC, { unique: true });
+  }
+}
 
 const ENCRYPTION_KEY_PATTERN = /^[0-9a-f]{64}$/i;
 
@@ -209,10 +224,7 @@ async function startServer() {
 
     await database.getDb().collection('goldRatesCache').createIndex({ date: 1 });
 
-    await database
-      .getDb()
-      .collection('stockWatchlists')
-      .createIndex({ userId: 1 }, { unique: true });
+    await ensureUniqueUserIndex('stockWatchlists');
 
     await database
       .getDb()
