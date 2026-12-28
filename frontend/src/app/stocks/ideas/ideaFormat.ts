@@ -1,6 +1,7 @@
 import { formatCurrency, formatSignedPercent } from '@myfinances/core/calc/numbers';
 import type { ApiError } from '@myfinances/core/api/client';
 import type {
+  StockCostAssumptions,
   StockIdea,
   StockIdeaAction,
   StockIdeaSource,
@@ -15,6 +16,7 @@ import {
   HTTP_CONFLICT_STATUS,
   HTTP_TOO_MANY_REQUESTS_STATUS,
   LOSS_TEXT_CLASSNAME,
+  LTCG_EXEMPTION_NOT_APPLIED_TEXT,
   NO_VALUE_TEXT,
   NOT_AVAILABLE_TEXT,
   NO_RESOLVED_IDEAS_TEXT,
@@ -168,4 +170,26 @@ export function dedupeSymbols(symbols: string[]): string[] {
 export function ideaSourceLabel(source: StockIdeaSource, sourceModel: string | null): string {
   if (source !== 'external') return FIXED_SOURCE_LABELS[source];
   return sourceModel ? `From ${sourceModel}` : EXTERNAL_SOURCE_FALLBACK_LABEL;
+}
+
+export function formatBeatNifty(beatCount: number, comparedCount: number): string {
+  return comparedCount > 0 ? `${beatCount} of ${comparedCount}` : NO_VALUE_TEXT;
+}
+
+function formatBrokerage(flatInr: number, percent: number): string {
+  if (flatInr === 0 && percent === 0) return 'Brokerage Rs 0';
+  return `Brokerage lower of Rs ${flatInr} or ${percent}% per order`;
+}
+
+export function costAssumptionLines(assumptions: StockCostAssumptions): string[] {
+  return [
+    formatBrokerage(assumptions.brokerageFlatInrPerOrder, assumptions.brokeragePercentPerOrder),
+    `STT ${assumptions.sttDeliveryPercent}% on buy and sell, stamp duty ${assumptions.stampDutyBuyPercent}% on buy`,
+    `Exchange ${assumptions.exchangeChargePercent}% and SEBI ${assumptions.sebiFeePercent}% of turnover, GST ${assumptions.gstPercentOnBrokerageAndExchangeFees}% on brokerage and fees`,
+    `DP charge Rs ${assumptions.dpChargeInrPerSell} per sell`,
+    `Tax: STCG ${assumptions.stcgPercent}% up to ${assumptions.longTermAfterMonths} months, LTCG ${assumptions.ltcgPercent}% after, plus ${assumptions.cessPercentOnTax}% cess`,
+    `Paper position Rs ${assumptions.paperPositionInr} per idea`,
+    assumptions.ltcgExemptionApplied ? '' : LTCG_EXEMPTION_NOT_APPLIED_TEXT,
+    assumptions.benchmark,
+  ].filter((line) => line.length > 0);
 }

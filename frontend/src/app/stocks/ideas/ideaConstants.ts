@@ -136,3 +136,10 @@ export const EMPTY_TRACK_RECORD_TEXT = 'No closed ideas yet; give it a few weeks
 export const WATCHLIST_NOTE_TEXT =
   'Holdings and watchlist together feed the ideas, up to 40 stocks.';
 export const PAPER_PNL_NOTE_TEXT = 'Paper P&L is hypothetical. It is not money you made or lost.';
+
+export const NET_RETURN_NOTE_TEXT =
+  'Net return is after brokerage, STT, stamp duty, exchange fees, GST, DP charge and estimated capital-gains tax on a notional position.';
+export const NIFTY_COMPARISON_NOTE_TEXT =
+  'Nifty is compared for BUY and ADD ideas only: the alternative to a sell call is not holding the index.';
+export const ASSUMPTIONS_TITLE = 'Assumptions';
+export const LTCG_EXEMPTION_NOT_APPLIED_TEXT = 'LTCG exemption not applied';
