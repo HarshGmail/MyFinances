@@ -88,7 +88,9 @@ export default function PriceTriggerDialog({ symbol, currentPrice }: PriceTrigge
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Price trigger for {symbol}</DialogTitle>
-          <DialogDescription>Ved alerts you when the price crosses this level.</DialogDescription>
+          <DialogDescription>
+            You get a notification when the price crosses this level.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
