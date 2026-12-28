@@ -9,9 +9,11 @@ import {
   isObjectIdString,
   linkIdeaTransactionSchema,
   stockWatchlistSchema,
+  submitIdeaSchema,
 } from '../schemas/stockIdeas';
 import { StocksService } from '../services/stocksService';
 import { summariseAccountability } from '../services/stockIdeas/ideaAccountability';
+import { submitExternalIdea, UnresolvedSymbolError } from '../services/stockIdeas/externalIdea';
 import { executeIdeaRun, hasActiveRun, startIdeaRun } from '../services/stockIdeas/ideaRunner';
 import { istMonthStart } from '../services/stockIdeas/nseClock';
 import {
@@ -70,6 +72,7 @@ function ideaView(idea: StockIdeaDoc, suggestions: SuggestedTransactionLink[]) {
     risks: idea.risks,
     news: idea.news,
     source: idea.source,
+    sourceModel: idea.sourceModel ?? null,
     issuedAt: idea.issuedAt,
     priceAtIssue: idea.priceAtIssue,
     horizonEndsOn: idea.horizonEndsOn,
@@ -318,6 +321,8 @@ export async function getStockIdeaAccountability(req: Request, res: Response) {
       })),
       ideas: ideas.map((idea) => ({
         symbol: idea.symbol,
+        source: idea.source,
+        sourceModel: idea.sourceModel,
         action: idea.action,
         status: idea.status,
         priceAtIssue: idea.priceAtIssue,
@@ -357,6 +362,29 @@ export async function refreshStockIdeas(req: Request, res: Response) {
     });
   } catch (error) {
     logger.error({ err: error }, 'Refresh stock ideas error');
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+}
+
+export async function submitStockIdea(req: Request, res: Response) {
+  try {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const parsed = submitIdeaSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ success: false, message: 'Invalid idea', issues: parsed.error.issues });
+      return;
+    }
+    const idea = await submitExternalIdea(userId, parsed.data);
+    res.status(201).json({ success: true, data: ideaView(idea, []) });
+  } catch (error) {
+    if (error instanceof UnresolvedSymbolError) {
+      res.status(400).json({ success: false, message: error.message });
+      return;
+    }
+    logger.error({ err: error }, 'Submit stock idea error');
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 }

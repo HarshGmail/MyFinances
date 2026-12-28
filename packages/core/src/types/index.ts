@@ -1105,6 +1105,7 @@ export interface CardSyncJobStatus {
 
 export type StockIdeaStyle = 'swing' | 'longTerm';
 export type StockIdeaAction = 'BUY' | 'ADD' | 'HOLD' | 'TRIM' | 'SELL';
+export type StockIdeaSource = 'ai' | 'levels' | 'external';
 export type StockIdeaStatus = 'open' | 'target_hit' | 'stop_hit' | 'expired' | 'not_triggered';
 
 export interface StockIdeaNews {
@@ -1138,7 +1139,8 @@ export interface StockIdea {
   thesis: string[];
   risks: string[];
   news: StockIdeaNews[];
-  source: 'ai' | 'levels';
+  source: StockIdeaSource;
+  sourceModel: string | null;
   issuedAt: string;
   priceAtIssue: number;
   horizonEndsOn: string;
@@ -1190,6 +1192,36 @@ export interface StockIdeaHistoryResponse {
   stats: StockIdeaTrackStat[];
 }
 
+export interface StockAccountabilityTaken {
+  count: number;
+  realisedInr: number;
+  unrealisedInr: number;
+  pnlInr: number;
+  roiPercent: number | null;
+}
+
+export interface StockAccountabilityPaper {
+  label: 'hypothetical';
+  budgetPerIdeaInr: number;
+  ideaCount: number;
+  pnlInr: number;
+}
+
+export interface StockAccountabilitySourceRow {
+  source: StockIdeaSource;
+  sourceModel: string | null;
+  ideaCount: number;
+  openCount: number;
+  closedCount: number;
+  resolvedCount: number;
+  hits: number;
+  hitRatePercent: number | null;
+  averageReturnPercent: number | null;
+  costInr: number;
+  taken: StockAccountabilityTaken;
+  paper: StockAccountabilityPaper;
+}
+
 export interface StockAccountabilitySummary {
   aiSpend: {
     allTimeInr: number;
@@ -1198,19 +1230,9 @@ export interface StockAccountabilitySummary {
     ideaCount: number;
     costPerIdeaInr: number | null;
   };
-  taken: {
-    count: number;
-    realisedInr: number;
-    unrealisedInr: number;
-    pnlInr: number;
-    roiPercent: number | null;
-  };
-  paper: {
-    label: 'hypothetical';
-    budgetPerIdeaInr: number;
-    ideaCount: number;
-    pnlInr: number;
-  };
+  taken: StockAccountabilityTaken;
+  paper: StockAccountabilityPaper;
+  bySource: StockAccountabilitySourceRow[];
 }
 
 export interface StockWatchlistEntry {

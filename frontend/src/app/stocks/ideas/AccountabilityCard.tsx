@@ -3,18 +3,30 @@
 import type { ReactNode } from 'react';
 import { formatCurrency, formatSignedCurrency } from '@myfinances/core/calc/numbers';
 import { useStockAccountabilityQuery } from '@myfinances/core/api/query/stockIdeas';
-import type { StockAccountabilitySummary } from '@myfinances/core/types';
+import type {
+  StockAccountabilitySourceRow,
+  StockAccountabilitySummary,
+} from '@myfinances/core/types';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { IdeaStatBlock } from './IdeaStatBlock';
 import {
   formatCostPerIdea,
+  formatHitRate,
   formatRupee,
+  ideaSourceLabel,
   formatSignedPercentOr,
   returnTextClassName,
 } from './ideaFormat';
-import { NOT_AVAILABLE_TEXT, PAPER_BUDGET_LABEL, PAPER_PNL_NOTE_TEXT } from './ideaConstants';
+import {
+  NO_VALUE_TEXT,
+  NOT_AVAILABLE_TEXT,
+  PAPER_BUDGET_LABEL,
+  PAPER_PNL_NOTE_TEXT,
+  SOURCE_BREAKDOWN_NOTE,
+  SOURCE_BREAKDOWN_TITLE,
+} from './ideaConstants';
 
 interface SummarySectionProps {
   title: string;
@@ -91,6 +103,52 @@ function HypotheticalSection({ summary }: { summary: StockAccountabilitySummary 
   );
 }
 
+function SourceRow({ row }: { row: StockAccountabilitySourceRow }) {
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold break-words">
+          {ideaSourceLabel(row.source, row.sourceModel)}
+        </span>
+        <span className="text-xs text-muted-foreground">{row.ideaCount} ideas</span>
+      </div>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <IdeaStatBlock label="Hit rate" value={formatHitRate(row.hitRatePercent)} />
+        <IdeaStatBlock
+          label="Avg return"
+          value={formatSignedPercentOr(row.averageReturnPercent, NO_VALUE_TEXT)}
+          valueClassName={returnTextClassName(row.averageReturnPercent)}
+        />
+        <IdeaStatBlock
+          label="Taken P&L"
+          value={formatSignedCurrency(row.taken.pnlInr)}
+          valueClassName={returnTextClassName(row.taken.pnlInr)}
+        />
+        <IdeaStatBlock
+          label="Paper P&L"
+          value={formatSignedCurrency(row.paper.pnlInr)}
+          valueClassName={returnTextClassName(row.paper.pnlInr)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SourceBreakdownSection({ summary }: { summary: StockAccountabilitySummary }) {
+  if (!summary.bySource.length) return null;
+  return (
+    <section className="space-y-3">
+      <h3 className="text-sm font-semibold">{SOURCE_BREAKDOWN_TITLE}</h3>
+      <p className="text-xs text-muted-foreground">{SOURCE_BREAKDOWN_NOTE}</p>
+      <div className="space-y-3">
+        {summary.bySource.map((row) => (
+          <SourceRow key={`${row.source}:${row.sourceModel ?? ''}`} row={row} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function AccountabilityCard() {
   const { data, isLoading, isError } = useStockAccountabilityQuery();
 
@@ -115,6 +173,7 @@ export function AccountabilityCard() {
       <CardContent className="space-y-6">
         <AiSpendSection summary={data} />
         <TakenSection summary={data} />
+        <SourceBreakdownSection summary={data} />
         <HypotheticalSection summary={data} />
       </CardContent>
     </Card>

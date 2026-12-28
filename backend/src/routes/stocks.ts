@@ -18,6 +18,7 @@ import {
   getStockIdeaHistory,
   getStockIdeaAccountability,
   refreshStockIdeas,
+  submitStockIdea,
   linkIdeaTransaction,
   unlinkIdeaTransaction,
   listPriceTriggers,
@@ -27,7 +28,7 @@ import {
   acknowledgePriceTrigger,
 } from '../controllers';
 import { authenticateToken } from '../middleware';
-import { stockIdeaRefreshLimiter } from '../middleware/rateLimits';
+import { stockIdeaRefreshLimiter, stockIdeaSubmitLimiter } from '../middleware/rateLimits';
 
 const router = Router();
 router.use(authenticateToken);
@@ -66,6 +67,7 @@ router.put('/watchlist', saveStockWatchlist);
 
 // GET /stocks/ideas?style=swing|longTerm - open stock ideas for the signed-in user
 router.get('/ideas', getStockIdeas);
+router.post('/ideas', stockIdeaSubmitLimiter, submitStockIdea);
 router.get('/ideas/history', getStockIdeaHistory);
 router.get('/ideas/accountability', getStockIdeaAccountability);
 router.post('/ideas/refresh', stockIdeaRefreshLimiter, refreshStockIdeas);

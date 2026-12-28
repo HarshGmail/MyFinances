@@ -131,23 +131,41 @@ function average(values: number[]): number | null {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-function summariseStyle(style: IdeaStyle, rows: TrackRecordRow[]): StyleTrackRecord {
-  const styleRows = rows.filter((row) => row.style === style);
-  const closed = styleRows.filter((row) => CLOSED_STATUSES.includes(row.status));
+export interface OutcomeRow {
+  action: IdeaAction;
+  status: IdeaStatus;
+  priceAtIssue: number;
+  closePrice: number | null;
+}
+
+export interface OutcomeStats {
+  openCount: number;
+  closedCount: number;
+  resolvedCount: number;
+  hits: number;
+  hitRatePercent: number | null;
+  averageReturnPercent: number | null;
+}
+
+export function summariseOutcomes(rows: OutcomeRow[]): OutcomeStats {
+  const closed = rows.filter((row) => CLOSED_STATUSES.includes(row.status));
   const resolved = closed.filter((row) => RESOLVED_STATUSES.includes(row.status));
   const hits = resolved.filter((row) => row.status === 'target_hit').length;
   const returns = closed
     .map((row) => signedReturnPercent(row.action, row.priceAtIssue, row.closePrice))
     .filter((value): value is number => value !== null);
   return {
-    style,
-    openCount: styleRows.filter((row) => row.status === 'open').length,
+    openCount: rows.filter((row) => row.status === 'open').length,
     closedCount: closed.length,
     resolvedCount: resolved.length,
     hits,
     hitRatePercent: resolved.length ? (hits / resolved.length) * 100 : null,
     averageReturnPercent: average(returns),
   };
+}
+
+function summariseStyle(style: IdeaStyle, rows: TrackRecordRow[]): StyleTrackRecord {
+  return { style, ...summariseOutcomes(rows.filter((row) => row.style === style)) };
 }
 
 export function summariseTrackRecord(rows: TrackRecordRow[]): StyleTrackRecord[] {

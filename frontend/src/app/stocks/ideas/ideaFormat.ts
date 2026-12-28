@@ -1,10 +1,17 @@
 import { formatCurrency, formatSignedPercent } from '@myfinances/core/calc/numbers';
 import type { ApiError } from '@myfinances/core/api/client';
-import type { StockIdea, StockIdeaAction, StockTransaction } from '@myfinances/core/types';
+import type {
+  StockIdea,
+  StockIdeaAction,
+  StockIdeaSource,
+  StockTransaction,
+} from '@myfinances/core/types';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
 import {
   ACTION_BADGE_CLASSNAMES,
   DATE_LABEL_FORMAT,
+  EXTERNAL_SOURCE_FALLBACK_LABEL,
+  FIXED_SOURCE_LABELS,
   HTTP_CONFLICT_STATUS,
   HTTP_TOO_MANY_REQUESTS_STATUS,
   LOSS_TEXT_CLASSNAME,
@@ -156,4 +163,9 @@ export function transactionTypeLabel(type: 'credit' | 'debit'): string {
 
 export function dedupeSymbols(symbols: string[]): string[] {
   return [...new Set(symbols)];
+}
+
+export function ideaSourceLabel(source: StockIdeaSource, sourceModel: string | null): string {
+  if (source !== 'external') return FIXED_SOURCE_LABELS[source];
+  return sourceModel ? `From ${sourceModel}` : EXTERNAL_SOURCE_FALLBACK_LABEL;
 }

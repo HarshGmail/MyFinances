@@ -30,10 +30,14 @@ export interface SuggestedTransactionLink {
   marketPrice: number;
 }
 
+export const EXTERNAL_SOURCE = 'external';
+
+export type IdeaSource = 'ai' | 'levels' | typeof EXTERNAL_SOURCE;
+
 export interface StockIdeaDoc {
   _id: ObjectId;
   userId: ObjectId;
-  runId: ObjectId;
+  runId: ObjectId | null;
   symbol: string;
   name: string;
   style: 'swing' | 'longTerm';
@@ -47,7 +51,8 @@ export interface StockIdeaDoc {
   thesis: string[];
   risks: string[];
   news: NewsHeadline[];
-  source: 'ai' | 'levels';
+  source: IdeaSource;
+  sourceModel?: string;
   issuedAt: Date;
   issuedOn: string;
   horizonEndsOn: string;

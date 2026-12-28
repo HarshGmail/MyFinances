@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AccountabilityIdea,
   averageCostBefore,
   HYPOTHETICAL_BUDGET_PER_IDEA_INR,
   PositionTransaction,
@@ -76,6 +77,7 @@ describe('summariseAccountability', () => {
       ideas: [
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'BUY',
           status: 'open',
           priceAtIssue: 100,
@@ -84,6 +86,7 @@ describe('summariseAccountability', () => {
         },
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'TRIM',
           status: 'target_hit',
           priceAtIssue: 100,
@@ -109,6 +112,7 @@ describe('summariseAccountability', () => {
       ideas: [
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'SELL',
           status: 'stop_hit',
           priceAtIssue: 100,
@@ -131,6 +135,7 @@ describe('summariseAccountability', () => {
       ideas: [
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'BUY',
           status: 'open',
           priceAtIssue: 100,
@@ -139,6 +144,7 @@ describe('summariseAccountability', () => {
         },
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'HOLD',
           status: 'open',
           priceAtIssue: 100,
@@ -147,6 +153,7 @@ describe('summariseAccountability', () => {
         },
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'BUY',
           status: 'replaced',
           priceAtIssue: 100,
@@ -155,6 +162,7 @@ describe('summariseAccountability', () => {
         },
         {
           symbol: 'INFY',
+          source: 'ai',
           action: 'BUY',
           status: 'not_triggered',
           priceAtIssue: 100,
@@ -185,5 +193,93 @@ describe('summariseAccountability', () => {
     });
     expect(summary.taken.roiPercent).toBeNull();
     expect(summary.aiSpend.costPerIdeaInr).toBeNull();
+  });
+});
+
+describe('summariseAccountability per source', () => {
+  const baseIdea = {
+    symbol: 'INFY',
+    action: 'BUY' as const,
+    status: 'target_hit' as const,
+    priceAtIssue: 100,
+    closePrice: 110,
+    takenTransactionIds: [],
+  };
+
+  function summarise(ideas: AccountabilityIdea[], costInr = 0) {
+    return summariseAccountability({
+      now: NOW,
+      monthStart: MONTH_START,
+      runs: costInr ? [{ startedAt: NOW, costInr, ideaCount: 1 }] : [],
+      ideas,
+      transactions: [],
+      currentPrices: {},
+    });
+  }
+
+  it('groups ai, levels and external ideas, splitting external by source model', () => {
+    const summary = summarise([
+      { ...baseIdea, source: 'external', sourceModel: 'claude-opus-5-5' },
+      { ...baseIdea, source: 'ai' },
+      { ...baseIdea, source: 'external', sourceModel: 'gpt-x' },
+      { ...baseIdea, source: 'levels' },
+      { ...baseIdea, source: 'external', sourceModel: 'claude-opus-5-5' },
+    ]);
+    expect(
+      summary.bySource.map((group) => [group.source, group.sourceModel, group.ideaCount])
+    ).toEqual([
+      ['ai', null, 1],
+      ['levels', null, 1],
+      ['external', 'claude-opus-5-5', 2],
+      ['external', 'gpt-x', 1],
+    ]);
+  });
+
+  it('reports hit rate, average return and paper profit for each source', () => {
+    const summary = summarise([
+      { ...baseIdea, source: 'external', sourceModel: 'claude-opus-5-5' },
+      {
+        ...baseIdea,
+        source: 'external',
+        sourceModel: 'claude-opus-5-5',
+        status: 'stop_hit',
+        closePrice: 90,
+      },
+      { ...baseIdea, source: 'ai', closePrice: 120 },
+    ]);
+    const external = summary.bySource.find((group) => group.source === 'external');
+    expect(external).toMatchObject({
+      closedCount: 2,
+      resolvedCount: 2,
+      hits: 1,
+      hitRatePercent: 50,
+      averageReturnPercent: 0,
+    });
+    expect(external?.paper.pnlInr).toBe(0);
+    const ai = summary.bySource.find((group) => group.source === 'ai');
+    expect(ai).toMatchObject({ hitRatePercent: 100, averageReturnPercent: 20 });
+  });
+
+  it('charges AI spend to the ai source only so external ideas never distort cost or ROI', () => {
+    const summary = summarise(
+      [
+        { ...baseIdea, source: 'ai' },
+        { ...baseIdea, source: 'external', sourceModel: 'claude-opus-5-5' },
+      ],
+      50
+    );
+    expect(summary.bySource.map((group) => group.costInr)).toEqual([50, 0]);
+    expect(summary.aiSpend.allTimeInr).toBe(50);
+    expect(summary.aiSpend.runCount).toBe(1);
+    expect(summary.bySource[1].taken.roiPercent).toBeNull();
+  });
+
+  it('keeps the existing totals unchanged when external ideas are present', () => {
+    const withExternal = summarise([
+      { ...baseIdea, source: 'ai' },
+      { ...baseIdea, source: 'external', sourceModel: 'claude-opus-5-5' },
+    ]);
+    expect(withExternal.paper.ideaCount).toBe(2);
+    expect(withExternal.aiSpend.costPerIdeaInr).toBeNull();
   });
 });

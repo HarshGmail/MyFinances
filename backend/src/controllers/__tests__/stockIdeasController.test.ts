@@ -5,6 +5,7 @@ import {
   linkIdeaTransaction,
   refreshStockIdeas,
   saveStockWatchlist,
+  submitStockIdea,
 } from '../stockIdeasController';
 
 const IDEA_ID = '507f1f77bcf86cd799439012';
@@ -41,9 +42,12 @@ vi.mock('../../utils/jwtHelpers', () => ({
   getUserFromRequest: () => ({ userId: '507f1f77bcf86cd799439011', email: 'a@b.c', name: 'A' }),
 }));
 
-vi.mock('../../services/stocksService', () => ({
-  StocksService: { fetchCurrentPrices: vi.fn(async () => ({})) },
+const stocksServiceMocks = vi.hoisted(() => ({
+  fetchCurrentPrices: vi.fn(async (): Promise<Record<string, number | null>> => ({})),
+  fetchFundamentalsProfile: vi.fn(async () => ({ name: 'Infosys Limited' })),
 }));
+
+vi.mock('../../services/stocksService', () => ({ StocksService: stocksServiceMocks }));
 
 const runnerMocks = vi.hoisted(() => ({
   hasActiveRun: vi.fn(async () => false),
@@ -78,6 +82,7 @@ beforeEach(() => {
   runnerMocks.hasActiveRun.mockReset().mockResolvedValue(false);
   runnerMocks.startIdeaRun.mockClear();
   runnerMocks.executeIdeaRun.mockClear();
+  stocksServiceMocks.fetchCurrentPrices.mockReset().mockResolvedValue({});
 });
 
 describe('saveStockWatchlist', () => {
@@ -171,5 +176,51 @@ describe('refreshStockIdeas', () => {
     expect(runnerMocks.startIdeaRun).toHaveBeenCalledWith(expect.any(ObjectId), 'manual');
     expect(runnerMocks.executeIdeaRun).toHaveBeenCalledTimes(1);
     expect(res.body).toMatchObject({ success: true, data: { status: 'running' } });
+  });
+});
+
+describe('submitStockIdea', () => {
+  const submission = {
+    symbol: 'infy',
+    style: 'swing',
+    action: 'BUY',
+    entryLow: 1500,
+    entryHigh: 1520,
+    target: 1640,
+    stop: 1460,
+    horizon: '4 to 6 weeks',
+    confidence: 'medium',
+    thesis: ['Order book is growing'],
+    risks: [],
+    sourceModel: 'claude-opus-5-5',
+  };
+
+  it('answers 400 with the validation issues for an incomplete idea', async () => {
+    const res = fakeResponse();
+    await submitStockIdea(
+      requestWith({ ...submission, sourceModel: undefined }),
+      res as unknown as Response
+    );
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toMatchObject({ success: false, message: 'Invalid idea' });
+  });
+
+  it('answers 400 when the symbol does not resolve to a live price', async () => {
+    const res = fakeResponse();
+    await submitStockIdea(requestWith(submission), res as unknown as Response);
+    expect(res.statusCode).toBe(400);
+    expect(store.collections.stockIdeas).toBeUndefined();
+  });
+
+  it('stores the idea and answers 201 with its view', async () => {
+    stocksServiceMocks.fetchCurrentPrices.mockResolvedValue({ INFY: 1510 });
+    const res = fakeResponse();
+    await submitStockIdea(requestWith(submission), res as unknown as Response);
+    expect(res.statusCode).toBe(201);
+    expect(res.body).toMatchObject({
+      success: true,
+      data: { symbol: 'INFY', source: 'external', sourceModel: 'claude-opus-5-5', status: 'open' },
+    });
+    expect(store.collections.stockIdeas.insertOne).toHaveBeenCalledTimes(1);
   });
 });
