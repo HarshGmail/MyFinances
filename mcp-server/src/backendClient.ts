@@ -9,6 +9,8 @@ export type BackendClient = {
   get<T>(path: string, params?: Record<string, unknown>): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
   put<T>(path: string, body: unknown): Promise<T>;
+  patch<T>(path: string, body: unknown): Promise<T>;
+  delete<T>(path: string): Promise<T>;
 };
 
 type BackendClientOptions = {
@@ -135,6 +137,22 @@ export function createBackendClient(
     async put<T>(path: string, body: unknown): Promise<T> {
       return withFreshAuth(async (Authorization) => {
         const res = await instance.put<{ success: boolean; data: T }>(path, body, {
+          headers: { Authorization },
+        });
+        return res.data.data ?? (res.data as T);
+      });
+    },
+    async patch<T>(path: string, body: unknown): Promise<T> {
+      return withFreshAuth(async (Authorization) => {
+        const res = await instance.patch<{ success: boolean; data: T }>(path, body, {
+          headers: { Authorization },
+        });
+        return res.data.data ?? (res.data as T);
+      });
+    },
+    async delete<T>(path: string): Promise<T> {
+      return withFreshAuth(async (Authorization) => {
+        const res = await instance.delete<{ success: boolean; data: T }>(path, {
           headers: { Authorization },
         });
         return res.data.data ?? (res.data as T);
