@@ -49,7 +49,7 @@ export const RECENT_TRANSACTION_LIMIT = 10;
 export const IDEA_TARGET_TRIGGER_NOTE = 'Idea target';
 export const IDEA_STOP_TRIGGER_NOTE = 'Idea stop';
 export const TRIGGERS_NOTE_TEXT =
-  'Ved sends an alert when a price crosses your level and repeats it until you acknowledge.';
+  'You get a notification when a price crosses your level, repeated until you acknowledge it.';
 export const EMPTY_TRIGGERS_TEXT = 'No price triggers set. Add one from an idea or a stock page.';
 export const TRIGGERS_LOAD_ERROR_TEXT = 'Price triggers are unavailable right now.';
 export const TRIGGER_CREATED_TEXT = 'Price trigger set';
