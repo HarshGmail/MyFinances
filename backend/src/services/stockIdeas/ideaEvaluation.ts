@@ -100,22 +100,12 @@ export function signedReturnPercent(
   return isBuyAction(action) ? movePercent : -movePercent;
 }
 
-export interface TrackRecordRow {
+export interface TrackRecordRow extends OutcomeRow {
   style: IdeaStyle;
-  action: IdeaAction;
-  status: IdeaStatus;
-  priceAtIssue: number;
-  closePrice: number | null;
 }
 
-export interface StyleTrackRecord {
+export interface StyleTrackRecord extends OutcomeStats {
   style: IdeaStyle;
-  openCount: number;
-  closedCount: number;
-  resolvedCount: number;
-  hits: number;
-  hitRatePercent: number | null;
-  averageReturnPercent: number | null;
 }
 
 const RESOLVED_STATUSES: readonly IdeaStatus[] = ['target_hit', 'stop_hit'];
@@ -136,15 +126,57 @@ export interface OutcomeRow {
   status: IdeaStatus;
   priceAtIssue: number;
   closePrice: number | null;
+  netReturnPercent?: number | null;
+  niftyReturnPercent?: number | null;
+  alphaPercent?: number | null;
 }
 
-export interface OutcomeStats {
+export interface BenchmarkStats {
+  averageNetReturnPercent: number | null;
+  averageNiftyReturnPercent: number | null;
+  averageAlphaPercent: number | null;
+  averageComparedGrossReturnPercent: number | null;
+  averageComparedNetReturnPercent: number | null;
+  beatNiftyCount: number;
+  benchmarkComparedCount: number;
+}
+
+export interface OutcomeStats extends BenchmarkStats {
   openCount: number;
   closedCount: number;
   resolvedCount: number;
   hits: number;
   hitRatePercent: number | null;
   averageReturnPercent: number | null;
+}
+
+function presentNumbers(values: (number | null | undefined)[]): number[] {
+  return values.filter((value): value is number => typeof value === 'number');
+}
+
+function isBenchmarkCompared(row: OutcomeRow): boolean {
+  return typeof row.niftyReturnPercent === 'number' && typeof row.alphaPercent === 'number';
+}
+
+export function summariseBenchmark(closedRows: OutcomeRow[]): BenchmarkStats {
+  const compared = closedRows.filter(isBenchmarkCompared);
+  return {
+    averageNetReturnPercent: average(presentNumbers(closedRows.map((row) => row.netReturnPercent))),
+    averageNiftyReturnPercent: average(
+      presentNumbers(compared.map((row) => row.niftyReturnPercent))
+    ),
+    averageAlphaPercent: average(presentNumbers(compared.map((row) => row.alphaPercent))),
+    averageComparedGrossReturnPercent: average(
+      presentNumbers(
+        compared.map((row) => signedReturnPercent(row.action, row.priceAtIssue, row.closePrice))
+      )
+    ),
+    averageComparedNetReturnPercent: average(
+      presentNumbers(compared.map((row) => row.netReturnPercent))
+    ),
+    beatNiftyCount: compared.filter((row) => (row.alphaPercent ?? 0) > 0).length,
+    benchmarkComparedCount: compared.length,
+  };
 }
 
 export function summariseOutcomes(rows: OutcomeRow[]): OutcomeStats {
@@ -161,6 +193,7 @@ export function summariseOutcomes(rows: OutcomeRow[]): OutcomeStats {
     hits,
     hitRatePercent: resolved.length ? (hits / resolved.length) * 100 : null,
     averageReturnPercent: average(returns),
+    ...summariseBenchmark(closed),
   };
 }
 

@@ -1172,7 +1172,17 @@ export interface StockIdeasResponse {
   refreshesRemaining: number;
 }
 
-export interface StockIdeaTrackStat {
+export interface StockIdeaBenchmarkStats {
+  averageNetReturnPercent: number | null;
+  averageNiftyReturnPercent: number | null;
+  averageAlphaPercent: number | null;
+  averageComparedGrossReturnPercent: number | null;
+  averageComparedNetReturnPercent: number | null;
+  beatNiftyCount: number;
+  benchmarkComparedCount: number;
+}
+
+export interface StockIdeaTrackStat extends StockIdeaBenchmarkStats {
   style: StockIdeaStyle;
   openCount: number;
   closedCount: number;
@@ -1184,6 +1194,10 @@ export interface StockIdeaTrackStat {
 
 export interface StockIdeaClosed extends StockIdea {
   returnPercent: number | null;
+  netReturnPercent: number | null;
+  niftyReturnPercent: number | null;
+  alphaPercent: number | null;
+  grossAlphaPercent: number | null;
 }
 
 export interface StockIdeaHistoryResponse {
@@ -1198,6 +1212,11 @@ export interface StockAccountabilityTaken {
   unrealisedInr: number;
   pnlInr: number;
   roiPercent: number | null;
+  chargesInr: number;
+  estimatedTaxInr: number;
+  netPnlInr: number;
+  niftyPnlInr: number | null;
+  netVsNiftyInr: number | null;
 }
 
 export interface StockAccountabilityPaper {
@@ -1205,9 +1224,30 @@ export interface StockAccountabilityPaper {
   budgetPerIdeaInr: number;
   ideaCount: number;
   pnlInr: number;
+  chargesInr: number;
+  estimatedTaxInr: number;
+  netPnlInr: number;
 }
 
-export interface StockAccountabilitySourceRow {
+export interface StockCostAssumptions {
+  sttDeliveryPercent: number;
+  stampDutyBuyPercent: number;
+  exchangeChargePercent: number;
+  sebiFeePercent: number;
+  gstPercentOnBrokerageAndExchangeFees: number;
+  dpChargeInrPerSell: number;
+  brokerageFlatInrPerOrder: number;
+  brokeragePercentPerOrder: number;
+  stcgPercent: number;
+  ltcgPercent: number;
+  cessPercentOnTax: number;
+  longTermAfterMonths: number;
+  ltcgExemptionApplied: boolean;
+  paperPositionInr: number;
+  benchmark: string;
+}
+
+export interface StockAccountabilitySourceRow extends StockIdeaBenchmarkStats {
   source: StockIdeaSource;
   sourceModel: string | null;
   ideaCount: number;
@@ -1233,6 +1273,7 @@ export interface StockAccountabilitySummary {
   taken: StockAccountabilityTaken;
   paper: StockAccountabilityPaper;
   bySource: StockAccountabilitySourceRow[];
+  costAssumptions: StockCostAssumptions;
 }
 
 export interface StockWatchlistEntry {

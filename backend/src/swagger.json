@@ -481,7 +481,7 @@
         "summary": "Closed stock ideas (all sources) and track record statistics per style",
         "responses": {
           "200": {
-            "description": "Closed ideas, open count and per-style hit rate and average return"
+            "description": "Closed ideas, open count and per-style hit rate and average return. Rows and stats also carry net-of-costs return (charges and capital-gains tax), the Nifty 50 return over the same dates, alpha and beat-Nifty counts; benchmark fields are null when the Nifty series is unavailable"
           },
           "401": { "description": "Authentication required" }
         }
@@ -490,10 +490,10 @@
     "/api/stocks/ideas/accountability": {
       "get": {
         "tags": ["Stocks"],
-        "summary": "AI spend, taken-idea P&L, ROI and hypothetical paper P&L, overall and per source",
+        "summary": "AI spend, taken-idea P&L, ROI and hypothetical paper P&L, overall and per source, net of trading charges and estimated tax and compared with the Nifty 50",
         "responses": {
           "200": {
-            "description": "Accountability summary in INR; bySource lists ai, levels and each external source model with hit rate, average return, cost, taken and paper results"
+            "description": "Accountability summary in INR; bySource lists ai, levels and each external source model with hit rate, average return, average net return, average Nifty return, alpha, beatNiftyCount, benchmarkComparedCount, cost, taken and paper results. taken adds chargesInr, estimatedTaxInr, netPnlInr, niftyPnlInr and netVsNiftyInr; paper adds chargesInr, estimatedTaxInr and netPnlInr; costAssumptions lists the rates and settings used (LTCG exemption not applied, benchmark excludes dividends)"
           },
           "401": { "description": "Authentication required" }
         }

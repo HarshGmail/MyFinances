@@ -170,7 +170,7 @@ All these tools already return lightweight responses with separate transactions 
 |---|---|
 | `stock_ideas_list` | Open ideas (optional `style`: swing or longTerm) |
 | `stock_ideas_history` | Closed ideas and per-style track record |
-| `stock_ideas_track_record` | AI cost, taken P&L, ROI, paper P&L and the per-source split (`bySource`) |
+| `stock_ideas_track_record` | AI cost, taken P&L, ROI, paper P&L and the per-source split (`bySource`), net of trading charges and estimated tax and compared with the Nifty 50, with the `costAssumptions` used |
 | `stock_ideas_refresh` | Run the built-in Claude Haiku job now (small API cost, 3 per day) |
 | `stock_ideas_submit` | Submit an outside AI's idea with INR levels, tracked as source `external` under `sourceModel` |
 | `stock_ideas_link_transaction` / `stock_ideas_unlink_transaction` | Link or detach a transaction to mark an idea as taken |
