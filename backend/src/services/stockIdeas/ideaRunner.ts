@@ -7,7 +7,8 @@ import { sendPush } from '../pushService';
 import { StocksService } from '../stocksService';
 import { buildStockBrief } from './ideaBrief';
 import { IDEA_MODEL, estimateCostUsd, requestIdeas, TokenUsage } from './aiIdeaReasoner';
-import { istDateString, shiftIstDate } from './nseClock';
+import { horizonEndsOn } from './ideaHorizon';
+import { istDateString } from './nseClock';
 import { fetchRecentHeadlines } from './newsHeadlines';
 import {
   currentHoldings,
@@ -34,14 +35,12 @@ import {
   swingLevelPool,
   validateAiOutput,
 } from './ideaValidation';
-import { FundamentalsProfile, NewsHeadline } from './types';
+import { EXTERNAL_SOURCE, FundamentalsProfile, NewsHeadline } from './types';
 
 export type RunTrigger = 'manual' | 'scheduled';
 
 const RUNS_COLLECTION = 'ideaRuns';
 const IDEAS_COLLECTION = 'stockIdeas';
-const SWING_HORIZON_DAYS = 56;
-const LONG_TERM_HORIZON_MONTHS = 24;
 const SWING_HORIZON_TEXT = '2 to 8 weeks';
 const LONG_TERM_HORIZON_TEXT = '6 to 24 months';
 const ACTIVE_RUN_STALE_MS = 30 * 60 * 1000;
@@ -277,13 +276,7 @@ async function assessStock(
   };
 }
 
-function horizonEndsOn(style: IdeaStyle, issuedOn: string): string {
-  return style === 'swing'
-    ? shiftIstDate(issuedOn, { days: SWING_HORIZON_DAYS })
-    : shiftIstDate(issuedOn, { months: LONG_TERM_HORIZON_MONTHS });
-}
-
-async function storeAssessment(
+export async function storeAssessment(
   userId: ObjectId,
   runId: ObjectId,
   symbol: string,
@@ -295,7 +288,7 @@ async function storeAssessment(
   const issuedOn = istDateString(issuedAt);
   for (const style of assessment.settledStyles) {
     await ideasCollection.updateMany(
-      { userId, symbol, style, status: 'open' },
+      { userId, symbol, style, status: 'open', source: { $ne: EXTERNAL_SOURCE } },
       { $set: { status: 'replaced', closedAt: issuedAt } }
     );
   }

@@ -405,12 +405,80 @@
           "400": { "description": "Invalid style" },
           "401": { "description": "Authentication required" }
         }
+      },
+      "post": {
+        "tags": ["Stocks"],
+        "summary": "Submit an idea from an outside AI (source external), tracked separately from the built-in Claude Haiku ideas",
+        "description": "Replaces any open external idea for the same stock and style. The live price is fetched as priceAtIssue; an unresolved symbol is rejected. External ideas carry no AI cost and are never replaced by the daily run (100 per day).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "symbol",
+                  "style",
+                  "action",
+                  "entryLow",
+                  "entryHigh",
+                  "target",
+                  "stop",
+                  "horizon",
+                  "confidence",
+                  "thesis",
+                  "risks",
+                  "sourceModel"
+                ],
+                "properties": {
+                  "symbol": { "type": "string", "description": "NSE ticker without .NS or .BO" },
+                  "style": { "type": "string", "enum": ["swing", "longTerm"] },
+                  "action": { "type": "string", "enum": ["BUY", "ADD", "HOLD", "TRIM", "SELL"] },
+                  "entryLow": { "type": "number", "minimum": 0, "exclusiveMinimum": true },
+                  "entryHigh": { "type": "number", "minimum": 0, "exclusiveMinimum": true },
+                  "target": { "type": "number", "minimum": 0, "exclusiveMinimum": true },
+                  "stop": {
+                    "type": "number",
+                    "nullable": true,
+                    "minimum": 0,
+                    "exclusiveMinimum": true
+                  },
+                  "horizon": { "type": "string", "maxLength": 60 },
+                  "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+                  "thesis": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "items": { "type": "string", "maxLength": 300 }
+                  },
+                  "risks": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": { "type": "string", "maxLength": 300 }
+                  },
+                  "sourceModel": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "Name of the submitting model, e.g. claude-opus-5-5"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Idea stored and open" },
+          "400": { "description": "Invalid idea or symbol without a live price" },
+          "401": { "description": "Authentication required" },
+          "429": { "description": "Daily submission limit reached" }
+        }
       }
     },
     "/api/stocks/ideas/history": {
       "get": {
         "tags": ["Stocks"],
-        "summary": "Closed stock ideas and track record statistics per style",
+        "summary": "Closed stock ideas (all sources) and track record statistics per style",
         "responses": {
           "200": {
             "description": "Closed ideas, open count and per-style hit rate and average return"
@@ -422,9 +490,11 @@
     "/api/stocks/ideas/accountability": {
       "get": {
         "tags": ["Stocks"],
-        "summary": "AI spend, taken-idea P&L, ROI and hypothetical paper P&L",
+        "summary": "AI spend, taken-idea P&L, ROI and hypothetical paper P&L, overall and per source",
         "responses": {
-          "200": { "description": "Accountability summary in INR" },
+          "200": {
+            "description": "Accountability summary in INR; bySource lists ai, levels and each external source model with hit rate, average return, cost, taken and paper results"
+          },
           "401": { "description": "Authentication required" }
         }
       }

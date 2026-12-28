@@ -11,7 +11,7 @@ import { IdeaChart } from './IdeaChart';
 import { IdeaLevels } from './IdeaLevels';
 import { IdeaTriggerButtons } from './IdeaTriggerButtons';
 import { TakenDialog } from './TakenDialog';
-import { actionBadgeClassName, formatDayLabel, formatRupee } from './ideaFormat';
+import { actionBadgeClassName, formatDayLabel, formatRupee, ideaSourceLabel } from './ideaFormat';
 import { COMPUTED_LEVELS_NOTE } from './ideaConstants';
 
 interface IdeaCardProps {
@@ -45,6 +45,7 @@ export function IdeaCard({ idea, currentPrice }: IdeaCardProps) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge variant="secondary">Confidence: {idea.confidence}</Badge>
           <span className="text-muted-foreground break-words">Horizon: {idea.horizon}</span>
+          <Badge variant="outline">{ideaSourceLabel(idea.source, idea.sourceModel)}</Badge>
           {isTaken && <Badge variant="default">Taken</Badge>}
         </div>
 

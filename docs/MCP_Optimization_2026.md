@@ -164,6 +164,23 @@ All these tools already return lightweight responses with separate transactions 
 
 ---
 
+## Stock Ideas, Watchlist and Price Trigger Tools
+
+| Tool | Purpose |
+|---|---|
+| `stock_ideas_list` | Open ideas (optional `style`: swing or longTerm) |
+| `stock_ideas_history` | Closed ideas and per-style track record |
+| `stock_ideas_track_record` | AI cost, taken P&L, ROI, paper P&L and the per-source split (`bySource`) |
+| `stock_ideas_refresh` | Run the built-in Claude Haiku job now (small API cost, 3 per day) |
+| `stock_ideas_submit` | Submit an outside AI's idea with INR levels, tracked as source `external` under `sourceModel` |
+| `stock_ideas_link_transaction` / `stock_ideas_unlink_transaction` | Link or detach a transaction to mark an idea as taken |
+| `stock_watchlist_get` / `stock_watchlist_add` / `stock_watchlist_remove` | Read or edit the watchlist (add and remove merge into the full list) |
+| `price_triggers_list` / `_create` / `_update` / `_cancel` / `_acknowledge` | Manage price alerts |
+
+Read tools carry `readOnlyHint`; unlink, watchlist remove and trigger cancel carry `destructiveHint`.
+
+---
+
 ## Backend API Changes
 
 ### New Endpoints

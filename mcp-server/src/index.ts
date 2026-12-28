@@ -8,6 +8,8 @@ import { exchangeIngestToken, createBackendClient } from './backendClient.js';
 import { mcpAuthMiddleware, setAuthChallengeHeader } from './auth.js';
 import { registerExpenseTools } from './tools/expenses.js';
 import { registerStockTools } from './tools/stocks.js';
+import { registerStockIdeaTools } from './tools/stockIdeas.js';
+import { registerPriceTriggerTools } from './tools/priceTriggers.js';
 import { registerGoalTools } from './tools/goals.js';
 import { registerGoldTools } from './tools/gold.js';
 import { registerCryptoTools } from './tools/crypto.js';
@@ -29,6 +31,8 @@ function createMcpServer(client: ReturnType<typeof createBackendClient>): McpSer
   const server = new McpServer({ name: 'ourfinance', version: '1.0.0' });
   registerExpenseTools(server, client);
   registerStockTools(server, client);
+  registerStockIdeaTools(server, client);
+  registerPriceTriggerTools(server, client);
   registerGoalTools(server, client);
   registerGoldTools(server, client);
   registerCryptoTools(server, client);

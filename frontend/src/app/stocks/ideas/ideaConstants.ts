@@ -1,5 +1,6 @@
 import type {
   StockIdeaAction,
+  StockIdeaSource,
   StockIdeaStatus,
   StockIdeaStyle,
   StockPriceTriggerAction,
@@ -112,6 +113,15 @@ export const NO_VALUE_TEXT = '—';
 export const NO_STOP_TEXT = 'No stop';
 export const NOT_AVAILABLE_TEXT = 'n/a';
 export const NO_RESOLVED_IDEAS_TEXT = 'No resolved ideas yet';
+export const FIXED_SOURCE_LABELS: Record<Exclude<StockIdeaSource, 'external'>, string> = {
+  ai: 'Claude Haiku',
+  levels: 'Price levels',
+};
+export const EXTERNAL_SOURCE_FALLBACK_LABEL = 'Outside AI';
+export const SOURCE_BREAKDOWN_TITLE = 'Which source makes money';
+export const SOURCE_BREAKDOWN_NOTE =
+  'Each source is scored on its own ideas. Only Claude Haiku has an API cost.';
+
 export const COMPUTED_LEVELS_NOTE = 'Computed levels, no AI';
 export const CHART_UNAVAILABLE_TEXT = 'Chart data unavailable for this range';
 

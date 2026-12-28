@@ -1,4 +1,11 @@
-import { IdeaAction, IdeaStatus, BUY_ACTIONS } from './ideaEvaluation';
+import {
+  IdeaAction,
+  IdeaStatus,
+  BUY_ACTIONS,
+  OutcomeStats,
+  summariseOutcomes,
+} from './ideaEvaluation';
+import { EXTERNAL_SOURCE, IdeaSource } from './types';
 
 export const HYPOTHETICAL_BUDGET_PER_IDEA_INR = 10000;
 const EXCLUDED_PAPER_STATUSES: readonly IdeaStatus[] = ['replaced', 'not_triggered'];
@@ -14,6 +21,8 @@ export interface PositionTransaction {
 
 export interface AccountabilityIdea {
   symbol: string;
+  source: IdeaSource;
+  sourceModel?: string;
   action: IdeaAction;
   status: IdeaStatus;
   priceAtIssue: number;
@@ -36,6 +45,30 @@ export interface AccountabilityInput {
   currentPrices: Record<string, number | null>;
 }
 
+export interface TakenSummary {
+  count: number;
+  realisedInr: number;
+  unrealisedInr: number;
+  pnlInr: number;
+  roiPercent: number | null;
+}
+
+export interface PaperSummary {
+  label: 'hypothetical';
+  budgetPerIdeaInr: number;
+  ideaCount: number;
+  pnlInr: number;
+}
+
+export interface SourceBreakdown extends OutcomeStats {
+  source: IdeaSource;
+  sourceModel: string | null;
+  ideaCount: number;
+  costInr: number;
+  taken: TakenSummary;
+  paper: PaperSummary;
+}
+
 export interface AccountabilitySummary {
   aiSpend: {
     allTimeInr: number;
@@ -44,19 +77,9 @@ export interface AccountabilitySummary {
     ideaCount: number;
     costPerIdeaInr: number | null;
   };
-  taken: {
-    count: number;
-    realisedInr: number;
-    unrealisedInr: number;
-    pnlInr: number;
-    roiPercent: number | null;
-  };
-  paper: {
-    label: 'hypothetical';
-    budgetPerIdeaInr: number;
-    ideaCount: number;
-    pnlInr: number;
-  };
+  taken: TakenSummary;
+  paper: PaperSummary;
+  bySource: SourceBreakdown[];
 }
 
 interface PositionState {
@@ -123,29 +146,80 @@ function roundInr(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function summariseTaken(
+  ideas: AccountabilityIdea[],
+  input: AccountabilityInput,
+  costInr: number
+): TakenSummary {
+  const takenIdeas = ideas.filter((idea) => idea.takenTransactionIds.length > 0);
+  const totals = takenIdeas.reduce(
+    (sum, idea) => {
+      const pnl = takenIdeaPnl(idea, input.transactions, input.currentPrices[idea.symbol] ?? null);
+      return { realised: sum.realised + pnl.realised, unrealised: sum.unrealised + pnl.unrealised };
+    },
+    { realised: 0, unrealised: 0 }
+  );
+  const pnl = totals.realised + totals.unrealised;
+  return {
+    count: takenIdeas.length,
+    realisedInr: roundInr(totals.realised),
+    unrealisedInr: roundInr(totals.unrealised),
+    pnlInr: roundInr(pnl),
+    roiPercent: costInr > 0 ? roundInr((pnl / costInr) * 100) : null,
+  };
+}
+
+function summarisePaper(ideas: AccountabilityIdea[], input: AccountabilityInput): PaperSummary {
+  const paperPnls = ideas
+    .map((idea) => paperPnlForIdea(idea, input.currentPrices[idea.symbol] ?? null))
+    .filter((value): value is number => value !== null);
+  return {
+    label: 'hypothetical',
+    budgetPerIdeaInr: HYPOTHETICAL_BUDGET_PER_IDEA_INR,
+    ideaCount: paperPnls.length,
+    pnlInr: roundInr(paperPnls.reduce((sum, value) => sum + value, 0)),
+  };
+}
+
+function sourceKey(idea: AccountabilityIdea): string {
+  return idea.source === EXTERNAL_SOURCE ? `${idea.source}:${idea.sourceModel ?? ''}` : idea.source;
+}
+
+const SOURCE_ORDER: IdeaSource[] = ['ai', 'levels', EXTERNAL_SOURCE];
+
+function compareSourceGroups(a: AccountabilityIdea[], b: AccountabilityIdea[]): number {
+  const orderDifference = SOURCE_ORDER.indexOf(a[0].source) - SOURCE_ORDER.indexOf(b[0].source);
+  if (orderDifference !== 0) return orderDifference;
+  return (a[0].sourceModel ?? '').localeCompare(b[0].sourceModel ?? '');
+}
+
+function summariseBySource(input: AccountabilityInput, runSpendInr: number): SourceBreakdown[] {
+  const groups = new Map<string, AccountabilityIdea[]>();
+  for (const idea of input.ideas) {
+    const key = sourceKey(idea);
+    groups.set(key, [...(groups.get(key) ?? []), idea]);
+  }
+  return [...groups.values()].sort(compareSourceGroups).map((ideas) => {
+    const { source, sourceModel } = ideas[0];
+    const costInr = source === 'ai' ? runSpendInr : 0;
+    return {
+      source,
+      sourceModel: source === EXTERNAL_SOURCE ? (sourceModel ?? null) : null,
+      ideaCount: ideas.length,
+      costInr: roundInr(costInr),
+      ...summariseOutcomes(ideas),
+      taken: summariseTaken(ideas, input, costInr),
+      paper: summarisePaper(ideas, input),
+    };
+  });
+}
+
 export function summariseAccountability(input: AccountabilityInput): AccountabilitySummary {
   const allTimeInr = input.runs.reduce((sum, run) => sum + run.costInr, 0);
   const thisMonthInr = input.runs
     .filter((run) => run.startedAt.getTime() >= input.monthStart.getTime())
     .reduce((sum, run) => sum + run.costInr, 0);
   const ideaCount = input.runs.reduce((sum, run) => sum + run.ideaCount, 0);
-
-  const takenIdeas = input.ideas.filter((idea) => idea.takenTransactionIds.length > 0);
-  const taken = takenIdeas.reduce(
-    (totals, idea) => {
-      const pnl = takenIdeaPnl(idea, input.transactions, input.currentPrices[idea.symbol] ?? null);
-      return {
-        realised: totals.realised + pnl.realised,
-        unrealised: totals.unrealised + pnl.unrealised,
-      };
-    },
-    { realised: 0, unrealised: 0 }
-  );
-  const takenPnl = taken.realised + taken.unrealised;
-
-  const paperPnls = input.ideas
-    .map((idea) => paperPnlForIdea(idea, input.currentPrices[idea.symbol] ?? null))
-    .filter((value): value is number => value !== null);
 
   return {
     aiSpend: {
@@ -155,18 +229,8 @@ export function summariseAccountability(input: AccountabilityInput): Accountabil
       ideaCount,
       costPerIdeaInr: ideaCount > 0 ? roundInr(allTimeInr / ideaCount) : null,
     },
-    taken: {
-      count: takenIdeas.length,
-      realisedInr: roundInr(taken.realised),
-      unrealisedInr: roundInr(taken.unrealised),
-      pnlInr: roundInr(takenPnl),
-      roiPercent: allTimeInr > 0 ? roundInr((takenPnl / allTimeInr) * 100) : null,
-    },
-    paper: {
-      label: 'hypothetical',
-      budgetPerIdeaInr: HYPOTHETICAL_BUDGET_PER_IDEA_INR,
-      ideaCount: paperPnls.length,
-      pnlInr: roundInr(paperPnls.reduce((sum, value) => sum + value, 0)),
-    },
+    taken: summariseTaken(input.ideas, input, allTimeInr),
+    paper: summarisePaper(input.ideas, input),
+    bySource: summariseBySource(input, allTimeInr),
   };
 }

@@ -92,4 +92,6 @@ function perUserLimiter(settings: LimiterSettings) {
 
 export const stockIdeaRefreshLimiter = perUserLimiter({ windowMs: DAY_MS, limit: 3 });
 
+export const stockIdeaSubmitLimiter = perUserLimiter({ windowMs: DAY_MS, limit: 100 });
+
 export const webhookLimiter = perIpLimiter({ windowMs: FIFTEEN_MINUTES_MS, limit: 300 });
